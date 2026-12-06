@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin;
 
+use App\Models\Organization;
 use App\Models\Subdivision;
 use App\Models\User;
+use App\Services\Payment\OrganizationPaystackManager;
 use App\Services\Payment\PaystackSubaccountResolver;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -137,7 +139,7 @@ class SubdivisionManager extends Component
 
         // authorizePayoutChange() has just confirmed the new code with Paystack; store that for checkout.
         if ($codeChanged && $code !== null) {
-            $subaccounts->markVerified($sub);
+            $subaccounts->markVerified($sub, $this->organizationForActor($actor));
         }
 
         $this->flashMessage = $sub->wasRecentlyCreated
@@ -158,11 +160,26 @@ class SubdivisionManager extends Component
             ]);
         }
 
-        $reason = $code === null ? null : $subaccounts->rejectionReason($subaccounts->inspect($code));
+        $organization = $this->organizationForActor($actor);
+
+        if (!$organization->canManagePaystackConfig($actor)) {
+            throw ValidationException::withMessages([
+                'paystackSubaccountCode' => OrganizationPaystackManager::LOCKED_MESSAGE,
+            ]);
+        }
+
+        $reason = $code === null
+            ? null
+            : $subaccounts->rejectionReason($subaccounts->inspect($code, $organization), $organization);
 
         if ($reason !== null) {
             throw ValidationException::withMessages(['paystackSubaccountCode' => $reason]);
         }
+    }
+
+    private function organizationForActor(User $actor): Organization
+    {
+        return Organization::query()->findOrFail($actor->organization_id);
     }
 
     public function deleteSubdivision(int $id): void

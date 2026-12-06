@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Notifications\OrganizationAdminInvitation;
 use App\Services\Media\CloudinaryClient;
 use App\Services\Media\CloudinaryImage;
+use App\Services\Payment\PaystackConfig;
 use App\Services\Payment\PaystackSubaccountResolver;
 use App\Support\MediaUrl;
 use Closure;
@@ -68,6 +69,15 @@ class OnboardOrganization extends Component
 
     public string $adminEmail = '';
 
+    public bool $paystackUsesPlatform = true;
+
+    /** Ephemeral: validated before the organisation exists, then cleared. */
+    public string $paystackSecretKey = '';
+
+    public string $paystackPublicKey = '';
+
+    public bool $paystackLocked = false;
+
     public function mount(): void
     {
         self::superAdmin();
@@ -101,15 +111,55 @@ class OnboardOrganization extends Component
         ));
     }
 
-    public function save(PaystackSubaccountResolver $subaccounts): void
+    public function save(PaystackSubaccountResolver $subaccounts, PaystackConfig $paystackConfig): void
     {
         $actor = self::superAdmin();
+        $this->normaliseInput();
+        $this->validateOnboarding();
+        $this->validateOwnPaystack($paystackConfig);
+
+        try {
+            $this->verifySubaccounts($subaccounts, $this->paystackOrganizationStub());
+        } catch (ValidationException $exception) {
+            // The key was valid but a subaccount was not: never leave it sitting in a public Livewire property.
+            $this->paystackSecretKey = '';
+
+            throw $exception;
+        }
+
+        $admin = null;
+        $organization = DB::transaction(function () use ($actor, &$admin): Organization {
+            return $this->persist($actor, $admin);
+        });
+
+        $this->paystackSecretKey = '';
+
+        $this->moveLogoIntoOrganization($organization);
+
+        // Sent after commit, so the link never points at an account that was rolled back.
+        $admin?->notify(new OrganizationAdminInvitation($organization));
+
+        session()->flash(
+            'platform_status',
+            "{$organization->name} is set up. An invitation was emailed to {$this->adminEmail}.",
+        );
+        $this->redirectRoute('platform.organizations', navigate: true);
+    }
+
+    /**
+     * Strip blank zones and derive the slug before validation so both are validated against what will be saved.
+     */
+    private function normaliseInput(): void
+    {
         $this->slug = Str::slug($this->slug !== '' ? $this->slug : $this->name);
         $this->zones = array_values(array_filter(
             $this->zones,
             static fn(array $zone): bool => trim($zone['name']) !== '' || trim($zone['subaccount']) !== '',
         ));
+    }
 
+    private function validateOnboarding(): void
+    {
         $this->validate(
             [
                 'name' => ['required', 'string', 'max:150'],
@@ -140,6 +190,8 @@ class OnboardOrganization extends Component
                 'zones.*.subaccount' => ['nullable', 'string', 'max:64', 'regex:/^ACCT_[a-z0-9]+$/i', 'distinct'],
                 'adminName' => ['required', 'string', 'max:255'],
                 'adminEmail' => ['required', 'email', 'max:255', Rule::unique(User::class, 'email')],
+                'paystackSecretKey' => ['nullable', 'string', 'max:255'],
+                'paystackPublicKey' => ['nullable', 'string', 'max:255'],
             ],
             [
                 'zones.required' => 'Add at least one ' . strtolower($this->subdivisionLabel) . '.',
@@ -147,24 +199,36 @@ class OnboardOrganization extends Component
                 'slug.not_in' => 'That address is used by TicketLab itself. Choose another.',
             ],
         );
+    }
 
-        $this->verifySubaccounts($subaccounts);
+    /**
+     * An organisation's own key must be accepted by Paystack before the organisation is created.
+     */
+    private function validateOwnPaystack(PaystackConfig $paystackConfig): void
+    {
+        if ($this->paystackUsesPlatform) {
+            return;
+        }
 
-        $admin = null;
-        $organization = DB::transaction(function () use ($actor, &$admin): Organization {
-            return $this->persist($actor, $admin);
-        });
+        $secret = trim($this->paystackSecretKey);
 
-        $this->moveLogoIntoOrganization($organization);
+        if ($secret === '') {
+            $this->paystackSecretKey = '';
 
-        // Sent after commit, so the link never points at an account that was rolled back.
-        $admin?->notify(new OrganizationAdminInvitation($organization));
+            throw ValidationException::withMessages([
+                'paystackSecretKey' => "Enter the organization's Paystack secret key.",
+            ]);
+        }
 
-        session()->flash(
-            'platform_status',
-            "{$organization->name} is set up. An invitation was emailed to {$this->adminEmail}.",
-        );
-        $this->redirectRoute('platform.organizations', navigate: true);
+        $validation = $paystackConfig->validateCredentials($secret, trim($this->paystackPublicKey));
+
+        if (!$validation['valid']) {
+            $this->paystackSecretKey = '';
+
+            throw ValidationException::withMessages([
+                $validation['field'] => $validation['message'],
+            ]);
+        }
     }
 
     /**
@@ -174,6 +238,8 @@ class OnboardOrganization extends Component
      */
     private function persist(User $actor, ?User &$admin): Organization
     {
+        $ownPaystack = !$this->paystackUsesPlatform;
+
         $organization = Organization::query()->create([
             'name' => trim($this->name),
             'slug' => $this->slug,
@@ -186,7 +252,21 @@ class OnboardOrganization extends Component
                 'contact_phone' => $this->contactPhone !== '' ? $this->contactPhone : null,
                 'brand_color' => $this->brandColor,
             ],
+            'paystack_uses_platform' => !$ownPaystack,
+            'paystack_public_key' => $ownPaystack && trim($this->paystackPublicKey) !== ''
+                ? trim($this->paystackPublicKey)
+                : null,
+            'paystack_mode' => $ownPaystack ? PaystackConfig::modeForKey(trim($this->paystackSecretKey)) : null,
+            'paystack_locked' => $this->paystackLocked,
+            'paystack_locked_at' => $this->paystackLocked ? now() : null,
+            'paystack_locked_by' => $this->paystackLocked ? $actor->id : null,
+            'paystack_verified_at' => $ownPaystack ? now() : null,
         ]);
+
+        if ($ownPaystack) {
+            // The secret is deliberately not fillable: it is only ever written through forceFill().
+            $organization->forceFill(['paystack_secret_key' => trim($this->paystackSecretKey)])->save();
+        }
 
         // An uploaded logo wins over a pasted link (moved into the organisation's folder after commit).
         if ($this->pendingImage('logo') !== null) {
@@ -203,7 +283,7 @@ class OnboardOrganization extends Component
 
             // verifySubaccounts() confirmed every code with Paystack before this transaction started.
             if ($created->paystack_subaccount_code !== null) {
-                app(PaystackSubaccountResolver::class)->markVerified($created);
+                app(PaystackSubaccountResolver::class)->markVerified($created, $organization);
             }
         }
 
@@ -270,7 +350,7 @@ class OnboardOrganization extends Component
      * Every code is checked against the live Paystack account for the active key before anything is saved,
      * so a zone is never created with a subaccount that would make its checkouts fail.
      */
-    private function verifySubaccounts(PaystackSubaccountResolver $subaccounts): void
+    private function verifySubaccounts(PaystackSubaccountResolver $subaccounts, ?Organization $organization): void
     {
         $errors = [];
 
@@ -281,7 +361,8 @@ class OnboardOrganization extends Component
                 continue;
             }
 
-            $reason = $subaccounts->rejectionReason($subaccounts->inspect($code));
+            $inspection = $subaccounts->inspect($code, $organization);
+            $reason = $subaccounts->rejectionReason($inspection, $organization);
 
             if ($reason !== null) {
                 $errors["zones.{$index}.subaccount"] = $reason;
@@ -291,6 +372,27 @@ class OnboardOrganization extends Component
         if ($errors !== []) {
             throw ValidationException::withMessages($errors);
         }
+    }
+
+    /**
+     * An unsaved organisation carrying the onboarding Paystack choices, so subaccounts are checked against the
+     * right account before anything is persisted.
+     */
+    private function paystackOrganizationStub(): Organization
+    {
+        $organization = new Organization();
+        $organization->forceFill([
+            'paystack_uses_platform' => $this->paystackUsesPlatform,
+            'paystack_secret_key' => $this->paystackUsesPlatform ? null : trim($this->paystackSecretKey),
+            'paystack_public_key' => $this->paystackUsesPlatform || trim($this->paystackPublicKey) === ''
+                ? null
+                : trim($this->paystackPublicKey),
+            'paystack_mode' => $this->paystackUsesPlatform
+                ? null
+                : PaystackConfig::modeForKey(trim($this->paystackSecretKey)),
+        ]);
+
+        return $organization;
     }
 
     private static function superAdmin(): User

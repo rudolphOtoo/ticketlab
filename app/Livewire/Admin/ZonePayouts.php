@@ -9,11 +9,15 @@ use App\Models\Order;
 use App\Models\Organization;
 use App\Models\Subdivision;
 use App\Models\User;
+use App\Services\Payment\OrganizationPaystackManager;
+use App\Services\Payment\PaystackConfig;
 use App\Services\Payment\PaystackSubaccountResolver;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -37,13 +41,56 @@ class ZonePayouts extends Component
 
     public ?string $flashMessage = null;
 
+    public bool $paystackUsesPlatform = true;
+
+    /** Ephemeral: typed only to add or rotate the organisation's key, then cleared. */
+    public string $paystackSecretKey = '';
+
+    public string $paystackPublicKey = '';
+
     public function mount(): void
     {
-        $this->organizationId();
+        $organization = $this->organization();
+
+        $this->paystackUsesPlatform = $organization->paystack_uses_platform;
+        $this->paystackPublicKey = (string) $organization->paystack_public_key;
+    }
+
+    public function savePaystackGateway(OrganizationPaystackManager $manager): void
+    {
+        $organization = $this->organization();
+        $actor = $this->actor();
+
+        try {
+            $manager->updateGateway(
+                $organization,
+                $actor,
+                $this->paystackUsesPlatform,
+                $this->paystackSecretKey,
+                $this->paystackPublicKey,
+            );
+        } catch (ValidationException $exception) {
+            $this->paystackSecretKey = '';
+
+            foreach ($exception->errors() as $field => $messages) {
+                $this->addError($field, (string) ($messages[0] ?? 'These Paystack settings could not be saved.'));
+            }
+
+            return;
+        }
+
+        $organization->refresh();
+        $this->paystackSecretKey = '';
+        $this->paystackPublicKey = (string) $organization->paystack_public_key;
+        $this->paystackUsesPlatform = $organization->paystack_uses_platform;
+        $this->flashMessage = $organization->paystack_uses_platform
+            ? 'Paystack is now on the platform account. Re-verify every zone before selling paid tickets.'
+            : 'The organisation\'s Paystack account was saved. Re-verify every zone before selling paid tickets.';
     }
 
     public function editZone(int $zoneId): void
     {
+        $this->authorizePayoutChange();
         $zone = $this->zone($zoneId);
 
         if ($zone === null) {
@@ -64,6 +111,8 @@ class ZonePayouts extends Component
 
     public function saveZone(PaystackSubaccountResolver $subaccounts): void
     {
+        $organization = $this->organization();
+        $this->authorizePayoutChange();
         $zone = $this->zone($this->editingZoneId);
 
         if ($zone === null) {
@@ -79,6 +128,10 @@ class ZonePayouts extends Component
                 'paystack_subaccount_code' => null,
                 'payout_verified_code' => null,
                 'payout_verified_mode' => null,
+                'payout_verified_key' => null,
+                'payout_verified_at' => null,
+                'payout_checked_at' => null,
+                'payout_check_error' => null,
             ])->save();
             unset($this->checks[$zone->id]);
             $this->flashMessage = "{$zone->name} is disconnected and can no longer sell paid tickets.";
@@ -92,7 +145,7 @@ class ZonePayouts extends Component
         ]);
 
         // Never save a code Paystack has not confirmed for the active key; a bad code fails every checkout.
-        $check = $this->check($subaccounts, $code);
+        $check = $this->check($subaccounts, $code, $organization);
 
         if ($check['recognised'] !== true) {
             $this->addError('subaccountCode', $check['message'] ?? 'Paystack does not recognise this subaccount.');
@@ -102,7 +155,7 @@ class ZonePayouts extends Component
 
         $zone->forceFill(['paystack_subaccount_code' => $code])->save();
         // Stored, so checkout trusts this confirmation without asking Paystack again.
-        $subaccounts->markVerified($zone);
+        $subaccounts->markVerified($zone, $organization);
         $this->checks[$zone->id] = $check;
         $this->flashMessage = "{$zone->name} now settles to {$check['name']} ({$check['bank']}).";
         $this->cancelEdit();
@@ -110,6 +163,8 @@ class ZonePayouts extends Component
 
     public function verifyZone(int $zoneId, PaystackSubaccountResolver $subaccounts): void
     {
+        $organization = $this->organization();
+        $this->authorizePayoutChange();
         $zone = $this->zone($zoneId);
 
         if ($zone?->paystack_subaccount_code !== null) {
@@ -118,7 +173,7 @@ class ZonePayouts extends Component
             $this->checks[$zone->id] = [
                 ...$this->summary($result['details']),
                 'recognised' => $result['recognised'],
-                'message' => $subaccounts->rejectionReason($result),
+                'message' => $subaccounts->rejectionReason($result, $organization),
             ];
         }
     }
@@ -126,14 +181,14 @@ class ZonePayouts extends Component
     /**
      * @return array{recognised: bool|null, message: string|null, name: string|null, bank: string|null, account: string|null}
      */
-    private function check(PaystackSubaccountResolver $subaccounts, string $code): array
+    private function check(PaystackSubaccountResolver $subaccounts, string $code, Organization $organization): array
     {
-        $result = $subaccounts->inspect($code);
+        $result = $subaccounts->inspect($code, $organization);
 
         return [
             ...$this->summary($result['details']),
             'recognised' => $result['recognised'],
-            'message' => $subaccounts->rejectionReason($result),
+            'message' => $subaccounts->rejectionReason($result, $organization),
         ];
     }
 
@@ -155,6 +210,11 @@ class ZonePayouts extends Component
 
     private function organizationId(): int
     {
+        return (int) $this->actor()->organization_id;
+    }
+
+    private function actor(): User
+    {
         $user = Auth::user();
 
         // Redirecting revenue is an owner decision: zone-scoped staff cannot change where payouts go.
@@ -167,7 +227,26 @@ class ZonePayouts extends Component
             abort(403);
         }
 
-        return $user->organization_id;
+        return $user;
+    }
+
+    /**
+     * The organisation-wide admin may change payout settings only while the platform has not locked them.
+     */
+    private function authorizePayoutChange(): void
+    {
+        $organization = $this->organization();
+        $actor = $this->actor();
+
+        if ($organization->canManagePaystackConfig($actor)) {
+            return;
+        }
+
+        if ($organization->isPaystackLocked() && !$actor->isSuperAdmin()) {
+            throw new AuthorizationException(OrganizationPaystackManager::LOCKED_MESSAGE);
+        }
+
+        abort(403, 'Only organisation-wide admins can change payout settings.');
     }
 
     private function zone(?int $zoneId): ?Subdivision
@@ -210,17 +289,25 @@ class ZonePayouts extends Component
             ->keyBy(static fn(object $row): string => (string) ($row->subdivision_id ?? 'none'));
     }
 
-    public function render(PaystackSubaccountResolver $subaccounts): View
+    public function render(PaystackSubaccountResolver $subaccounts, PaystackConfig $paystack): View
     {
-        $organizationId = $this->organizationId();
-        $organization = Organization::query()->findOrFail($organizationId);
+        $organization = $this->organization();
+        $organization->loadMissing('paystackLocker');
+        $actor = $this->actor();
 
         return view('livewire.admin.zone-payouts', [
             'organization' => $organization,
             'zones' => $this->zones(),
-            'ledger' => $this->ledger($organizationId),
-            'mode' => $subaccounts->mode(),
+            'ledger' => $this->ledger($organization->id),
+            'mode' => $subaccounts->mode($organization),
             'subaccounts' => $subaccounts,
+            'paystack' => $paystack,
+            'canManagePaystack' => $organization->canManagePaystackConfig($actor),
         ]);
+    }
+
+    private function organization(): Organization
+    {
+        return Organization::query()->findOrFail($this->organizationId());
     }
 }

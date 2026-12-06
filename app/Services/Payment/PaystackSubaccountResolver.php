@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
+use App\Models\Organization;
 use App\Models\Subdivision;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -16,6 +17,9 @@ use Throwable;
  * the active key, and test keys cannot see live subaccounts (or vice versa). Codes are therefore verified with
  * Paystack when they are saved (and re-checked daily by payouts:recheck-subaccounts), and the result is stored on
  * the zone. Checkout only ever reads that stored result: it never calls Paystack's subaccount API.
+ *
+ * Verification is namespaced by the organisation's resolved secret key: switching between the platform and an
+ * organisation's own account, or rotating a key, invalidates previous confirmations until they are re-checked.
  */
 class PaystackSubaccountResolver
 {
@@ -24,6 +28,10 @@ class PaystackSubaccountResolver
     private const string SETTLEMENT_CURRENCY = 'GHS';
 
     private const string MALFORMED_CODE = 'This is not a Paystack subaccount code.';
+
+    public function __construct(
+        private readonly PaystackConfig $config,
+    ) {}
 
     /**
      * The zone's subaccount code when its stored verification covers this exact code under the active key's mode,
@@ -42,7 +50,17 @@ class PaystackSubaccountResolver
             return null;
         }
 
-        return $subdivision->payout_verified_code === $code && $subdivision->payout_verified_mode === $this->mode()
+        $organization = $this->organizationFor($subdivision);
+        $mode = $this->config->mode($organization);
+        $fingerprint = $this->config->keyFingerprint($organization);
+
+        if (!in_array($mode, [PaystackConfig::MODE_TEST, PaystackConfig::MODE_LIVE], true) || $fingerprint === null) {
+            return null;
+        }
+
+        return $subdivision->payout_verified_code === $code
+        && $subdivision->payout_verified_mode === $mode
+        && $subdivision->payout_verified_key === $fingerprint
             ? $code
             : null;
     }
@@ -55,12 +73,13 @@ class PaystackSubaccountResolver
      */
     public function verify(Subdivision $zone): array
     {
+        $organization = $this->organizationFor($zone);
         $code = trim((string) $zone->paystack_subaccount_code);
         $inspection = $code === ''
             ? ['recognised' => false, 'message' => 'No subaccount code is set.', 'details' => []]
-            : $this->inspect($code);
+            : $this->inspect($code, $organization);
 
-        $this->recordInspection($zone, $inspection);
+        $this->recordInspection($zone, $inspection, $organization);
 
         return $inspection;
     }
@@ -70,15 +89,19 @@ class PaystackSubaccountResolver
      *
      * @param array{recognised: bool|null, message: string|null, details: array<array-key, mixed>} $inspection
      */
-    public function recordInspection(Subdivision $zone, array $inspection): void
+    public function recordInspection(Subdivision $zone, array $inspection, ?Organization $organization = null): void
     {
+        $organization ??= $this->organizationFor($zone);
+
         match ($inspection['recognised']) {
-            true => $this->markVerified($zone),
+            true => $this->markVerified($zone, $organization),
             false => $zone->forceFill([
                 'payout_verified_code' => null,
                 'payout_verified_mode' => null,
+                'payout_verified_key' => null,
+                'payout_verified_at' => null,
                 'payout_checked_at' => now(),
-                'payout_check_error' => mb_substr((string) $this->rejectionReason($inspection), 0, 255),
+                'payout_check_error' => mb_substr((string) $this->rejectionReason($inspection, $organization), 0, 255),
             ])->save(),
             // Paystack unreachable: keep whatever was verified before, so a network error never blocks sales.
             null => $zone->forceFill([
@@ -91,11 +114,29 @@ class PaystackSubaccountResolver
     /**
      * The zone's current code was just confirmed with Paystack under the active key.
      */
-    public function markVerified(Subdivision $zone): void
+    public function markVerified(Subdivision $zone, ?Organization $organization = null): void
     {
+        $organization ??= $this->organizationFor($zone);
+        $mode = $this->config->mode($organization);
+        $fingerprint = $this->config->keyFingerprint($organization);
+
+        if ($fingerprint === null || !in_array($mode, [PaystackConfig::MODE_TEST, PaystackConfig::MODE_LIVE], true)) {
+            $zone->forceFill([
+                'payout_verified_code' => null,
+                'payout_verified_mode' => null,
+                'payout_verified_key' => null,
+                'payout_verified_at' => null,
+                'payout_checked_at' => now(),
+                'payout_check_error' => 'No Paystack secret key is configured.',
+            ])->save();
+
+            return;
+        }
+
         $zone->forceFill([
             'payout_verified_code' => $zone->paystack_subaccount_code,
-            'payout_verified_mode' => $this->mode(),
+            'payout_verified_mode' => $mode,
+            'payout_verified_key' => $fingerprint,
             'payout_verified_at' => now(),
             'payout_checked_at' => now(),
             'payout_check_error' => null,
@@ -107,9 +148,9 @@ class PaystackSubaccountResolver
      *
      * @return array{recognised: bool|null, message: string|null, details: array<array-key, mixed>}
      */
-    public function inspect(string $code): array
+    public function inspect(string $code, ?Organization $organization = null): array
     {
-        $secretKey = $this->secretKey();
+        $secretKey = $this->config->secretKey($organization);
 
         if (preg_match(self::CODE_PATTERN, $code) !== 1) {
             return ['recognised' => false, 'message' => self::MALFORMED_CODE, 'details' => []];
@@ -119,7 +160,10 @@ class PaystackSubaccountResolver
             return ['recognised' => null, 'message' => 'No Paystack secret key is configured.', 'details' => []];
         }
 
-        return $this->lookup($secretKey, $code, ['subaccount' => $code, 'paystack_mode' => $this->mode()]);
+        return $this->lookup($secretKey, $code, [
+            'subaccount' => $code,
+            'paystack_mode' => $this->config->mode($organization),
+        ]);
     }
 
     /**
@@ -127,7 +171,7 @@ class PaystackSubaccountResolver
      *
      * @param array{recognised: bool|null, message: string|null, details: array<array-key, mixed>} $inspection
      */
-    public function rejectionReason(array $inspection): ?string
+    public function rejectionReason(array $inspection, ?Organization $organization = null): ?string
     {
         return match (true) {
             $inspection['recognised'] === true => null,
@@ -135,19 +179,20 @@ class PaystackSubaccountResolver
             // Known to Paystack but unusable (deactivated, wrong currency): the message already says why.
             $inspection['details'] !== [] => $inspection['message'],
             $inspection['recognised'] === false => 'Paystack does not recognise this subaccount for the '
-                . $this->mode()
+                . $this->config->mode($organization)
                 . ' keys.',
             default => $inspection['message'] ?? 'Paystack could not be reached. Try again.',
         };
     }
 
-    public function mode(): string
+    public function mode(?Organization $organization = null): string
     {
-        return match (true) {
-            str_starts_with($this->secretKey(), 'sk_test_') => 'test',
-            str_starts_with($this->secretKey(), 'sk_live_') => 'live',
-            default => 'unknown',
-        };
+        return $this->config->mode($organization);
+    }
+
+    public function expectedMode(?Organization $organization = null): string
+    {
+        return $this->config->expectedMode($organization);
     }
 
     /**
@@ -159,7 +204,7 @@ class PaystackSubaccountResolver
      */
     private function lookup(string $secretKey, string $code, array $context): array
     {
-        $baseUrl = rtrim((string) config('services.paystack.base_url', 'https://api.paystack.co'), '/');
+        $baseUrl = $this->config->baseUrl();
 
         try {
             $response = Http::withToken($secretKey)
@@ -219,8 +264,14 @@ class PaystackSubaccountResolver
         };
     }
 
-    private function secretKey(): string
+    private function organizationFor(Subdivision $zone): ?Organization
     {
-        return trim((string) config('services.paystack.secret_key', ''));
+        $loaded = $zone->relationLoaded('organization') ? $zone->getRelation('organization') : null;
+
+        if ($loaded instanceof Organization) {
+            return $loaded;
+        }
+
+        return Organization::query()->find($zone->organization_id);
     }
 }

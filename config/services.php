@@ -15,8 +15,12 @@ return [
      |
      */
     'paystack' => [
+        // Platform fallback. Organisations may store their own encrypted keys, resolved per request by
+        // App\Services\Payment\PaystackConfig.
         'secret_key' => env('PAYSTACK_SECRET_KEY'),
         'public_key' => env('PAYSTACK_PUBLIC_KEY'),
+        // Optional expected platform mode (test|live). The key prefix remains the source of truth.
+        'mode' => env('PAYSTACK_MODE'),
         'base_url' => env('PAYSTACK_BASE_URL', 'https://api.paystack.co'),
         // Every paid order is split to its zone's verified Paystack subaccount. There is no switch and no fallback
         // to the main account: a zone without a verified subaccount cannot sell paid tickets.

@@ -144,7 +144,7 @@ final class PendingPaymentReconciler
         $reference = $order->gatewayReference();
 
         try {
-            $data = $this->paystack->verify($reference);
+            $data = $this->paystack->verify($reference, Organization::query()->find($order->organization_id));
             $status = is_string($data['status'] ?? null) ? $data['status'] : 'unknown';
         } catch (RequestException $exception) {
             if ($exception->response->status() !== 404) {

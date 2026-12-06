@@ -11,6 +11,8 @@ use App\Models\Organization;
 use App\Models\PlatformAuditLog;
 use App\Models\Subdivision;
 use App\Models\User;
+use App\Services\Payment\OrganizationPaystackManager;
+use App\Services\Payment\PaystackConfig;
 use App\Services\Payment\PaystackSubaccountResolver;
 use App\Services\Platform\OrganizationLifecycle;
 use App\Support\MediaUrl;
@@ -18,6 +20,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -58,6 +61,15 @@ class EditOrganization extends Component
 
     public ?string $flashMessage = null;
 
+    public bool $paystackUsesPlatform = true;
+
+    /** Ephemeral: typed only to add or rotate a key, then cleared from the component. */
+    public string $paystackSecretKey = '';
+
+    public string $paystackPublicKey = '';
+
+    public bool $paystackLocked = false;
+
     /** Why the organisation is being suspended, archived or reactivated: required, and kept in the audit trail. */
     public string $statusReason = '';
 
@@ -80,6 +92,9 @@ class EditOrganization extends Component
         $this->logoUrl = MediaUrl::isExternal($organization->logo_url) ? (string) $organization->logo_url : '';
         $this->brandColor = is_string($settings['brand_color'] ?? null) ? $settings['brand_color'] : '#18181b';
         $this->timezone = is_string($settings['timezone'] ?? null) ? $settings['timezone'] : 'Africa/Accra';
+        $this->paystackUsesPlatform = $organization->paystack_uses_platform;
+        $this->paystackPublicKey = (string) $organization->paystack_public_key;
+        $this->paystackLocked = $organization->paystack_locked;
     }
 
     public function save(): void
@@ -123,6 +138,57 @@ class EditOrganization extends Component
         $this->pendingImageSaved('logo');
         $this->audit($actor, 'organization.updated', ['before' => $before]);
         $this->flashMessage = "{$organization->name} was updated.";
+    }
+
+    public function savePaystackGateway(OrganizationPaystackManager $manager): void
+    {
+        $actor = self::superAdmin();
+        $organization = $this->organization();
+
+        $this->validate([
+            'paystackSecretKey' => ['nullable', 'string', 'max:255'],
+            'paystackPublicKey' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        try {
+            $manager->updateGateway(
+                $organization,
+                $actor,
+                $this->paystackUsesPlatform,
+                $this->paystackSecretKey,
+                $this->paystackPublicKey,
+            );
+        } catch (ValidationException $exception) {
+            $this->paystackSecretKey = '';
+
+            foreach ($exception->errors() as $field => $messages) {
+                $this->addError($field, (string) ($messages[0] ?? 'These Paystack settings could not be saved.'));
+            }
+
+            return;
+        }
+
+        $organization->refresh();
+        $this->paystackSecretKey = '';
+        $this->paystackPublicKey = (string) $organization->paystack_public_key;
+        $this->paystackUsesPlatform = $organization->paystack_uses_platform;
+        $this->flashMessage = $organization->paystack_uses_platform
+            ? 'Paystack settings now use the platform account. Re-verify each zone before selling paid tickets.'
+            : "{$organization->name}'s Paystack account was saved. Re-verify each zone before selling paid tickets.";
+    }
+
+    public function togglePaystackLock(OrganizationPaystackManager $manager): void
+    {
+        $actor = self::superAdmin();
+        $organization = $this->organization();
+
+        $manager->setLocked($organization, $actor, !$organization->isPaystackLocked());
+
+        $organization->refresh();
+        $this->paystackLocked = $organization->paystack_locked;
+        $this->flashMessage = $organization->paystack_locked
+            ? 'Paystack settings are locked for this organization.'
+            : 'Paystack settings are unlocked for this organisation.';
     }
 
     public function removeLogo(): void
@@ -194,8 +260,8 @@ class EditOrganization extends Component
         );
 
         $code = trim($this->newZoneSubaccount);
-        $inspection = $code === '' ? null : $subaccounts->inspect($code);
-        $reason = $inspection === null ? null : $subaccounts->rejectionReason($inspection);
+        $inspection = $code === '' ? null : $subaccounts->inspect($code, $organization);
+        $reason = $inspection === null ? null : $subaccounts->rejectionReason($inspection, $organization);
 
         if ($reason !== null) {
             $this->addError('newZoneSubaccount', $reason);
@@ -212,7 +278,7 @@ class EditOrganization extends Component
             ]);
 
             if ($code !== '') {
-                $subaccounts->markVerified($zone);
+                $subaccounts->markVerified($zone, $organization);
             }
 
             $this->audit($actor, 'organization.zone_added', ['zone' => $zone->name, 'has_subaccount' => $code !== '']);
@@ -290,9 +356,13 @@ class EditOrganization extends Component
         $this->redirectRoute('platform.organizations', navigate: true);
     }
 
-    public function render(PaystackSubaccountResolver $subaccounts, OrganizationLifecycle $lifecycle): View
-    {
+    public function render(
+        PaystackSubaccountResolver $subaccounts,
+        OrganizationLifecycle $lifecycle,
+        PaystackConfig $paystack,
+    ): View {
         $organization = $this->organization();
+        $organization->loadMissing('paystackLocker');
 
         return view('livewire.platform.edit-organization', [
             'deleteBlocker' => $lifecycle->deleteBlocker($organization),
@@ -305,6 +375,7 @@ class EditOrganization extends Component
             'organization' => $organization,
             'zones' => Subdivision::query()->where('organization_id', $organization->id)->orderBy('name')->get(),
             'subaccounts' => $subaccounts,
+            'paystack' => $paystack,
         ]);
     }
 

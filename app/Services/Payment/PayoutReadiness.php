@@ -39,7 +39,11 @@ final readonly class PayoutReadiness
         $label = trim($event->organization->subdivision_label) !== ''
             ? $event->organization->subdivision_label
             : 'Zone';
-        $zones = Subdivision::query()->where('organization_id', $event->organization_id)->orderBy('name')->get();
+        $zones = Subdivision::query()
+            ->where('organization_id', $event->organization_id)
+            ->with('organization')
+            ->orderBy('name')
+            ->get();
 
         if ($zones->isEmpty()) {
             return "Add at least one {$label} with a Paystack payout account before publishing an event with paid tickets.";

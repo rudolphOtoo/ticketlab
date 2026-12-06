@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null $paystack_subaccount_code
  * @property string|null $payout_verified_code The code last confirmed with Paystack; payments need it to match.
  * @property string|null $payout_verified_mode "test" or "live": the key mode the code was confirmed under.
+ * @property string|null $payout_verified_key SHA-256 of the secret key used to confirm the code.
  * @property CarbonImmutable|null $payout_verified_at
  * @property CarbonImmutable|null $payout_checked_at
  * @property string|null $payout_check_error

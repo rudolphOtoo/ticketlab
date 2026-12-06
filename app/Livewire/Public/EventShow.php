@@ -202,7 +202,7 @@ class EventShow extends Component
 
         try {
             $paystack = app(PaystackGateway::class);
-            $verification = $paystack->verify($reference);
+            $verification = $paystack->verify($reference, Organization::query()->find($order->organization_id));
 
             if ($paystack->isSuccessful($verification)) {
                 app(OrderFulfillmentService::class)->fulfill($order, $verification);

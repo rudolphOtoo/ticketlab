@@ -12,6 +12,7 @@ use Database\Factories\OrganizationFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
@@ -23,10 +24,19 @@ use Illuminate\Support\Str;
  * @property string|null $logo_url
  * @property string $subdivision_label
  * @property array<string, mixed>|null $settings
+ * @property bool $paystack_uses_platform
+ * @property string|null $paystack_secret_key
+ * @property string|null $paystack_public_key
+ * @property string|null $paystack_mode
+ * @property bool $paystack_locked
+ * @property CarbonImmutable|null $paystack_locked_at
+ * @property int|null $paystack_locked_by
+ * @property CarbonImmutable|null $paystack_verified_at
  * @property OrganizationStatus $status
  * @property CarbonImmutable|null $status_changed_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
+ * @property-read User|null $paystackLocker
  */
 class Organization extends Model
 {
@@ -80,6 +90,20 @@ class Organization extends Model
         'logo_url',
         'subdivision_label',
         'settings',
+        'paystack_uses_platform',
+        'paystack_public_key',
+        'paystack_mode',
+        'paystack_locked',
+        'paystack_locked_at',
+        'paystack_locked_by',
+        'paystack_verified_at',
+    ];
+
+    /**
+     * Never expose an organisation's secret key through JSON, Livewire snapshots after save, or audit details.
+     */
+    protected $hidden = [
+        'paystack_secret_key',
     ];
 
     protected function casts(): array
@@ -88,6 +112,11 @@ class Organization extends Model
             'settings' => 'array',
             'status' => OrganizationStatus::class,
             'status_changed_at' => 'datetime',
+            'paystack_uses_platform' => 'boolean',
+            'paystack_secret_key' => 'encrypted',
+            'paystack_locked' => 'boolean',
+            'paystack_locked_at' => 'datetime',
+            'paystack_verified_at' => 'datetime',
         ];
     }
 
@@ -98,11 +127,81 @@ class Organization extends Model
      */
     protected $attributes = [
         'status' => 'active',
+        'paystack_uses_platform' => true,
+        'paystack_locked' => false,
     ];
 
     public function isActive(): bool
     {
         return $this->status === OrganizationStatus::Active;
+    }
+
+    /**
+     * True when this organisation pays into its own Paystack account rather than the platform's.
+     */
+    public function usesOwnPaystack(): bool
+    {
+        return !$this->paystack_uses_platform && filled($this->paystack_secret_key);
+    }
+
+    public function isPaystackLocked(): bool
+    {
+        return $this->paystack_locked;
+    }
+
+    /**
+     * Superadmins may always change Paystack settings. An organisation-wide admin may do so only while the platform
+     * has not locked them. Zone-scoped staff never may: redirecting revenue is an owner decision.
+     */
+    public function canManagePaystackConfig(User $user): bool
+    {
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        return (
+            $user->organization_id === $this->id
+            && $user->subdivision_id === null
+            && in_array($user->role, User::ADMIN_ROLES, true)
+            && !$this->isPaystackLocked()
+        );
+    }
+
+    /**
+     * A safe, display-only representation of the secret key: prefix plus last four characters.
+     */
+    public function maskedPaystackSecretKey(): ?string
+    {
+        $key = trim((string) $this->paystack_secret_key);
+
+        if ($key === '') {
+            return null;
+        }
+
+        $prefix = match (true) {
+            str_starts_with($key, 'sk_live_') => 'sk_live_',
+            str_starts_with($key, 'sk_test_') => 'sk_test_',
+            default => '',
+        };
+
+        $body = Str::substr($key, Str::length($prefix));
+
+        if (Str::length($body) <= 8) {
+            return $prefix . str_repeat('•', 12);
+        }
+
+        return $prefix . str_repeat('•', Str::length($body) - 4) . Str::substr($body, -4);
+    }
+
+    /**
+     * Paystack posts signed events here: the scoped URL when the organisation uses its own account, else the
+     * platform URL.
+     */
+    public function paystackWebhookUrl(): string
+    {
+        return $this->paystack_uses_platform
+            ? url('/api/paystack/webhook')
+            : url('/api/paystack/webhook/' . $this->slug);
     }
 
     /**
@@ -161,6 +260,14 @@ class Organization extends Model
     public function users(): HasMany
     {
         return $this->hasMany(User::class);
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function paystackLocker(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'paystack_locked_by');
     }
 
     /**

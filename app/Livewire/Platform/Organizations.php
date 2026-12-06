@@ -89,7 +89,7 @@ class Organizations extends Component
                 ),
             ], 'gross_amount')
             ->with([
-                'subdivisions:id,organization_id,name,paystack_subaccount_code,payout_verified_code,payout_verified_mode',
+                'subdivisions:id,organization_id,name,paystack_subaccount_code,payout_verified_code,payout_verified_mode,payout_verified_key',
                 'users' => static fn($users) => $users->where('role', 'admin')->whereNull('subdivision_id'),
             ])
             ->orderBy('name')
