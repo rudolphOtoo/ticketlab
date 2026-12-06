@@ -51,8 +51,9 @@
                     <span class="inline-flex items-center rounded-md bg-[var(--status-success-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--status-success)]">
                         {{ $scopeLabel }}
                     </span>
-                    <span class="text-[11px] text-[var(--text-tertiary)]">online + cash, paid orders</span>
+                    <span class="text-[11px] text-[var(--text-tertiary)]">online + cash + offerings</span>
                 </div>
+                <span class="text-[10px] text-[var(--text-tertiary)]">Offerings & Seeds: GHS {{ number_format($totalOfferings, 2) }}</span>
             </div>
         </div>
 
@@ -132,6 +133,7 @@
                             <th class="pb-3 font-semibold">{{ $zl }}</th>
                             <th class="pb-3 text-right font-semibold">Online Momo</th>
                             <th class="pb-3 text-right font-semibold">Cash Collected</th>
+                            <th class="pb-3 text-right font-semibold">Offerings</th>
                             <th class="pb-3 text-center font-semibold">Turnout Rate</th>
                             <th class="pb-3 text-right font-semibold">Net Total</th>
                         </tr>
@@ -153,6 +155,7 @@
                                 </td>
                                 <td class="py-3.5 text-right font-mono text-[var(--text-secondary)]">GHS {{ number_format($row['online'], 2) }}</td>
                                 <td class="py-3.5 text-right font-mono text-[var(--text-secondary)]">GHS {{ number_format($row['cash'], 2) }}</td>
+                                <td class="py-3.5 text-right font-mono text-[var(--text-secondary)]">GHS {{ number_format($row['offerings'], 2) }}</td>
                                 <td class="py-3.5 text-center">
                                     <div class="flex items-center justify-center gap-2">
                                         <span class="font-medium text-[var(--status-{{ $tone }})]">{{ $row['turnout'] }}%</span>
@@ -163,7 +166,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="5" class="py-6 text-center text-xs text-[var(--text-tertiary)]">No {{ strtolower($zls) }} set up yet.</td>
+                                <td colspan="6" class="py-6 text-center text-xs text-[var(--text-tertiary)]">No {{ strtolower($zls) }} set up yet.</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -174,7 +177,7 @@
             <div class="mt-4 flex flex-col sm:flex-row items-center justify-between border-t border-[var(--border-hairline)] pt-4 text-xs">
                 <span class="text-[var(--text-tertiary)] flex items-center gap-1.5">
                     <svg class="size-4 text-[var(--status-success)]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                    Paid orders only; turnout is admitted / issued passes for the active event
+                    Paid orders plus recorded offerings; turnout is admitted / issued passes for the active event
                 </span>
                 <div class="flex items-baseline gap-2">
                     <span class="text-[var(--text-secondary)]">Combined Reconciled Total:</span>

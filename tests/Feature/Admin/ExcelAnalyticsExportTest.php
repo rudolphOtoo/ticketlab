@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\OfferingCategory;
 use App\Enums\OrderStatus;
 use App\Exports\EventAnalyticsExport;
 use App\Livewire\Admin\DataExportCentral;
@@ -13,6 +14,7 @@ use App\Models\Organization;
 use App\Models\Subdivision;
 use App\Models\TicketType;
 use App\Models\User;
+use App\Models\ZoneOffering;
 use Livewire\Livewire;
 use PhpOffice\PhpSpreadsheet\Chart\DataSeries;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -147,7 +149,12 @@ test('the analytics report downloads as an xlsx workbook', function (): void {
         ->and(file_get_contents($response->getFile()->getPathname(), length: 2))
         ->toBe('PK');
 
-    expect(analytics_workbook($response)->getSheetNames())->toBe(['Attendee Roster', 'Dashboard']);
+    expect(analytics_workbook($response)->getSheetNames())->toBe([
+        'Attendee Roster',
+        'Dashboard',
+        'Offerings',
+        'Daily Breakdown',
+    ]);
 });
 
 test('the roster sheet is a styled, filterable table with every attendee and answer', function (): void {
@@ -206,10 +213,12 @@ test('the dashboard reports organisation-wide figures with a native bar and doug
     $charts = $sheet->getChartCollection();
 
     expect($charts)
-        ->toHaveCount(2)
+        ->toHaveCount(3)
         ->and($charts[0]->getPlotArea()?->getPlotGroupByIndex(0)->getPlotType())
         ->toBe(DataSeries::TYPE_BARCHART)
         ->and($charts[1]->getPlotArea()?->getPlotGroupByIndex(0)->getPlotType())
+        ->toBe(DataSeries::TYPE_DOUGHNUTCHART)
+        ->and($charts[2]->getPlotArea()?->getPlotGroupByIndex(0)->getPlotType())
         ->toBe(DataSeries::TYPE_DOUGHNUTCHART);
 
     $chartXml = implode('', array_filter(
@@ -244,6 +253,48 @@ test('a zone admin\'s report and charts only describe their own zone', function 
         ->toContain('Accra');
 
     expect(implode('', analytics_zip_parts($response)))->not->toContain('Kumasi')->not->toContain('Yaw Kumasi');
+});
+
+test('offerings are listed on their own sheet and folded into the dashboard total', function (): void {
+    ZoneOffering::factory()->create([
+        'organization_id' => $this->org->id,
+        'event_id' => $this->event->id,
+        'subdivision_id' => $this->accra->id,
+        'recorded_by' => $this->admin->id,
+        'collection_date' => now()->toDateString(),
+        'category' => OfferingCategory::Offering,
+        'amount' => 70.0,
+    ]);
+
+    $book = analytics_workbook(analytics_report($this->admin, $this->event->id));
+    $sheet = $book->getSheetByNameOrThrow('Offerings');
+    $rows = $sheet->toArray(null, false, false);
+    $header = $rows[0];
+    $data = collect(array_slice($rows, 1))
+        ->filter(static fn(array $row): bool => $row[0] !== null && $row[0] !== 'Total')
+        ->map(static fn(array $row): array => array_combine($header, $row));
+
+    expect($data)
+        ->toHaveCount(1)
+        ->and($data->first()['Zone'])
+        ->toBe('Accra')
+        ->and($data->first()['Category'])
+        ->toBe(OfferingCategory::Offering->label())
+        ->and($data->first()['Amount (GHS)'])
+        ->toEqual(70.0)
+        ->and($data->first()['Recorded by'])
+        ->toBe($this->admin->name);
+
+    $dashboard = $book->getSheetByNameOrThrow('Dashboard');
+
+    expect($dashboard->getCell('B5')->getValue())
+        ->toEqual(450.0)
+        ->and($dashboard->getCell('E5')->getValue())
+        ->toEqual(380.0)
+        ->and($dashboard->getCell('E7')->getValue())
+        ->toEqual(70.0)
+        ->and($dashboard->getCell('E8')->getValue())
+        ->toEqual(450.0);
 });
 
 test('text typed by the public is stored as text in the workbook, never as a formula', function (): void {
