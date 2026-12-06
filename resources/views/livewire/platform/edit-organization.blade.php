@@ -74,6 +74,92 @@
         <button type="submit" class="cursor-pointer rounded-xl bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-[var(--color-primary-fg)] hover:opacity-90">Save</button>
     </form>
 
+    <section class="{{ $sectionClass }}" data-paystack-settings>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-bold">Paystack gateway &amp; settlement</h2>
+            <div class="flex flex-wrap items-center gap-2">
+                <x-ui.badge :color="$paystack->mode($organization) === 'live' ? 'red' : 'amber'" pill size="sm">
+                    {{ $paystack->mode($organization) === 'unknown' ? 'No key' : ucfirst($paystack->mode($organization)) . ' keys' }}
+                </x-ui.badge>
+                @if ($paystackLocked)
+                    <x-ui.badge color="zinc" pill size="sm">Locked</x-ui.badge>
+                @endif
+            </div>
+        </div>
+        <p class="text-xs text-[var(--text-secondary)]">
+            Choose whether this organisation pays into the platform account or its own Paystack account. An organisation
+            with its own keys receives ticket money directly; the platform never sees its secret.
+        </p>
+
+        <form wire:submit="savePaystackGateway" class="space-y-3">
+            <div>
+                <label for="paystack-account" class="{{ $labelClass }}">Paystack account</label>
+                <select id="paystack-account" wire:model.live="paystackUsesPlatform" class="{{ $inputClass }}">
+                    <option value="1">Platform account</option>
+                    <option value="0">This organisation's own account</option>
+                </select>
+                @error('paystackUsesPlatform') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
+            </div>
+
+            @unless ($paystackUsesPlatform)
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <div>
+                        <label for="paystack-secret" class="{{ $labelClass }}">Secret key</label>
+                        <input id="paystack-secret" type="password" wire:model="paystackSecretKey" autocomplete="new-password"
+                               placeholder="{{ $organization->maskedPaystackSecretKey() ?? 'sk_live_…' }}" class="{{ $inputClass }} font-mono" />
+                        <p class="mt-1 text-[11px] text-[var(--text-tertiary)]">
+                            @if ($organization->maskedPaystackSecretKey())
+                                Current key: <span class="font-mono">{{ $organization->maskedPaystackSecretKey() }}</span>. Leave blank to keep it.
+                            @else
+                                Paste the organisation's Paystack secret key. It is encrypted at rest and never shown again.
+                            @endif
+                        </p>
+                        @error('paystackSecretKey') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label for="paystack-public" class="{{ $labelClass }}">Public key (optional)</label>
+                        <input id="paystack-public" type="text" wire:model="paystackPublicKey" placeholder="pk_live_…" class="{{ $inputClass }} font-mono" />
+                        @error('paystackPublicKey') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
+                    </div>
+                </div>
+                <div class="rounded-xl bg-[var(--bg-subtle)] p-3 text-[11px] text-[var(--text-secondary)]">
+                    <p>Webhook URL for this organisation's Paystack dashboard:</p>
+                    <p class="mt-1 break-all font-mono text-[var(--text-primary)]" data-paystack-webhook>{{ $organization->paystackWebhookUrl() }}</p>
+                </div>
+            @endunless
+
+            <p class="text-[11px] text-[var(--text-tertiary)]">
+                Changing the account or rotating the secret key invalidates every zone's payout verification until it is
+                checked again.
+            </p>
+
+            <button type="submit" class="cursor-pointer rounded-xl bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-[var(--color-primary-fg)] hover:opacity-90">
+                <span wire:loading.remove wire:target="savePaystackGateway">Save Paystack settings</span>
+                <span wire:loading wire:target="savePaystackGateway">Checking with Paystack…</span>
+            </button>
+        </form>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-4">
+            <div class="text-[11px] text-[var(--text-secondary)]">
+                @if ($paystackLocked)
+                    Locked
+                    @if ($organization->paystack_locked_at)
+                        {{ $organization->paystack_locked_at->diffForHumans() }}
+                    @endif
+                    @if ($organization->paystackLocker)
+                        by {{ $organization->paystackLocker->name }}
+                    @endif
+                    . The organisation admin cannot change keys or zone payout accounts.
+                @else
+                    The organisation admin may change these settings. Lock them to take that control back.
+                @endif
+            </div>
+            <button type="button" wire:click="togglePaystackLock" class="cursor-pointer rounded-xl border border-[var(--border-hairline)] px-4 py-2 text-xs font-semibold">
+                {{ $paystackLocked ? 'Unlock Paystack settings' : 'Lock Paystack settings' }}
+            </button>
+        </div>
+    </section>
+
     <section class="{{ $sectionClass }}">
         <h2 class="text-sm font-bold">{{ \Illuminate\Support\Str::plural($zoneWord) }}</h2>
         <ul class="divide-y divide-[var(--border-hairline)] text-xs" data-zone-list>

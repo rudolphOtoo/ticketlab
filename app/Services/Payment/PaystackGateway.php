@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Models\Order;
+use App\Models\Organization;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -19,20 +20,21 @@ class PaystackGateway
 {
     public function __construct(
         private readonly OrderFulfillmentService $fulfillment,
+        private readonly PaystackConfig $config,
     ) {}
 
     /**
      * @return array<string, mixed>
      */
-    public function verify(string $reference): array
+    public function verify(string $reference, ?Organization $organization = null): array
     {
-        $secretKey = trim((string) config('services.paystack.secret_key', ''));
+        $secretKey = $this->config->secretKey($organization);
 
         if ($secretKey === '') {
             throw new RuntimeException('The Paystack secret key has not been configured.');
         }
 
-        $baseUrl = rtrim((string) config('services.paystack.base_url', 'https://api.paystack.co'), '/');
+        $baseUrl = $this->config->baseUrl();
 
         // Bounded: reconciliation and the browser callback must never hang on Paystack (Guzzle's default is 30 s).
         $timeout = (int) config('scheduler.paystack_timeout_seconds', 10);
@@ -61,15 +63,15 @@ class PaystackGateway
      *
      * @return array{access_code: string, reference: string}
      */
-    public function initialize(array $transaction): array
+    public function initialize(array $transaction, ?Organization $organization = null): array
     {
-        $secretKey = trim((string) config('services.paystack.secret_key', ''));
+        $secretKey = $this->config->secretKey($organization);
 
         if ($secretKey === '') {
             throw new PaystackCheckoutException('Online payments are not configured yet.');
         }
 
-        $baseUrl = rtrim((string) config('services.paystack.base_url', 'https://api.paystack.co'), '/');
+        $baseUrl = $this->config->baseUrl();
 
         try {
             $response = Http::withToken($secretKey)
@@ -117,7 +119,7 @@ class PaystackGateway
     /**
      * @param array<string, mixed> $data
      */
-    public function handleChargeSuccess(array $data): ?Order
+    public function handleChargeSuccess(array $data, ?Organization $organization = null): ?Order
     {
         if (!$this->isSuccessful($data)) {
             return null;
@@ -136,17 +138,29 @@ class PaystackGateway
             return $this->fulfillment->fulfillReference($reference, $data);
         }
 
+        // A scoped webhook may only settle its own organisation's orders. Otherwise one tenant's account could
+        // sign an event for another tenant's reference and fulfil it.
+        if ($organization !== null && $order->organization_id !== $organization->id) {
+            Log::critical('A scoped Paystack webhook referenced another organisation\'s order; ignored.', [
+                'webhook_organization_id' => $organization->id,
+                'order_organization_id' => $order->organization_id,
+                'order_reference' => $order->reference,
+            ]);
+
+            return null;
+        }
+
         // Routed orders must prove where the money went; fetch the authoritative record if the event omits it.
         if ($order->payout_subaccount_code !== null && !array_key_exists('subaccount', $data)) {
-            $data = $this->verify($reference);
+            $data = $this->verify($reference, $this->organizationFor($order));
         }
 
         return $this->fulfillment->fulfill($order, $data);
     }
 
-    public function verifySignature(string $payload, ?string $signature): bool
+    public function verifySignature(string $payload, ?string $signature, ?Organization $organization = null): bool
     {
-        $secretKey = trim((string) config('services.paystack.secret_key', ''));
+        $secretKey = $this->config->secretKey($organization);
 
         if ($secretKey === '') {
             Log::critical('Paystack webhook signature verification is disabled because no secret key is configured.');
@@ -159,6 +173,17 @@ class PaystackGateway
         }
 
         return hash_equals(hash_hmac('sha512', $payload, $secretKey), $signature);
+    }
+
+    private function organizationFor(Order $order): ?Organization
+    {
+        $loaded = $order->relationLoaded('organization') ? $order->getRelation('organization') : null;
+
+        if ($loaded instanceof Organization) {
+            return $loaded;
+        }
+
+        return Organization::query()->find($order->organization_id);
     }
 
     /**

@@ -6,6 +6,7 @@ namespace App\Services\Payment;
 
 use App\Enums\OrderStatus;
 use App\Models\Order;
+use App\Models\Organization;
 use App\Models\Subdivision;
 use App\Services\PaystackFeeCalculator;
 use Carbon\CarbonImmutable;
@@ -32,6 +33,7 @@ class PaystackCheckout
     public function __construct(
         private readonly PaystackGateway $paystack,
         private readonly PaystackSubaccountResolver $subaccounts,
+        private readonly PaystackConfig $config,
     ) {}
 
     /**
@@ -41,19 +43,23 @@ class PaystackCheckout
      */
     public function begin(Order $order, ?Subdivision $zone, array $metadata = []): array
     {
+        $organization = $this->organizationFor($order);
         $subaccount = $this->payoutSubaccount($order, $zone);
         $terms = $this->terms($order, $subaccount, $metadata);
-        $fingerprint = hash(
-            'sha256',
-            (string) json_encode([$terms, sha1((string) config('services.paystack.secret_key'))]),
-        );
+        $fingerprint = hash('sha256', (string) json_encode([$terms, sha1($this->config->secretKey($organization))]));
 
         try {
             // One opener per order: two tabs racing would otherwise burn references and orphan a popup.
             return Cache::lock(
                 'paystack-checkout:' . $order->getKey(),
                 30,
-            )->block(10, fn(): array => $this->openOrResume($order->refresh(), $subaccount, $terms, $fingerprint));
+            )->block(10, fn(): array => $this->openOrResume(
+                $order->refresh(),
+                $subaccount,
+                $terms,
+                $fingerprint,
+                $organization,
+            ));
         } catch (LockTimeoutException) {
             throw new PaystackCheckoutException('Your payment is already being prepared. Please try again.');
         }
@@ -64,8 +70,13 @@ class PaystackCheckout
      *
      * @return array{access_code: string, reference: string}
      */
-    private function openOrResume(Order $order, ?string $subaccount, array $terms, string $fingerprint): array
-    {
+    private function openOrResume(
+        Order $order,
+        ?string $subaccount,
+        array $terms,
+        string $fingerprint,
+        ?Organization $organization,
+    ): array {
         $previous = $order->metadata['paystack'] ?? [];
 
         // Re-opening an unchanged checkout resumes the same Paystack transaction instead of minting another.
@@ -74,7 +85,7 @@ class PaystackCheckout
         }
 
         $attempt = is_int($previous['attempt'] ?? null) ? $previous['attempt'] : 0;
-        [$session, $attempt] = $this->open($order, $terms, $attempt);
+        [$session, $attempt] = $this->open($order, $terms, $attempt, $organization);
 
         $this->record($order, $subaccount, [
             'reference' => $session['reference'],
@@ -83,7 +94,7 @@ class PaystackCheckout
             'fingerprint' => $fingerprint,
             'subaccount' => $subaccount,
             'transaction_charge_pesewas' => $terms['transaction_charge'] ?? null,
-            'mode' => $this->subaccounts->mode(),
+            'mode' => $this->subaccounts->mode($organization),
             'initialized_at' => now()->format(DATE_ATOM),
         ]);
 
@@ -114,14 +125,17 @@ class PaystackCheckout
      *
      * @return array{array{access_code: string, reference: string}, int}
      */
-    private function open(Order $order, array $terms, int $attempt): array
+    private function open(Order $order, array $terms, int $attempt, ?Organization $organization): array
     {
         for ($try = 0; $try < self::MAX_ATTEMPTS; $try++) {
             $attempt++;
             $reference = $attempt === 1 ? $order->reference : $order->reference . '.' . $attempt;
 
             try {
-                return [$this->paystack->initialize([...$terms, 'reference' => $reference]), $attempt];
+                return [
+                    $this->paystack->initialize([...$terms, 'reference' => $reference], $organization),
+                    $attempt,
+                ];
             } catch (PaystackCheckoutException $exception) {
                 if (!$exception->isDuplicateReference()) {
                     throw $exception;
@@ -154,7 +168,7 @@ class PaystackCheckout
             'organization_id' => $order->organization_id,
             'subdivision_id' => $zone?->id,
             'subaccount' => $zone?->paystack_subaccount_code,
-            'paystack_mode' => $this->subaccounts->mode(),
+            'paystack_mode' => $this->subaccounts->mode($this->organizationFor($order)),
         ]);
 
         throw new PaystackCheckoutException(self::unpayableZoneMessage($zone));
@@ -168,6 +182,17 @@ class PaystackCheckout
         return $zone === null
             ? 'Online payments are not open for this event yet. Please contact the organisers.'
             : "Online payments for {$zone->name} are unavailable right now. Please try again later or contact the organisers.";
+    }
+
+    private function organizationFor(Order $order): ?Organization
+    {
+        $loaded = $order->relationLoaded('organization') ? $order->getRelation('organization') : null;
+
+        if ($loaded instanceof Organization) {
+            return $loaded;
+        }
+
+        return Organization::query()->find($order->organization_id);
     }
 
     /**

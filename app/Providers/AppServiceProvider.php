@@ -6,6 +6,8 @@ namespace App\Providers;
 
 use App\Enums\MailCategory;
 use App\Http\Middleware\EnsureSubdivisionAccess;
+use App\Models\Organization;
+use App\Policies\OrganizationPolicy;
 use App\Services\Mail\BrevoApiTransport;
 use App\Services\Mail\MailQuota;
 use App\Services\Media\CloudinaryClient;
@@ -20,6 +22,7 @@ use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
@@ -60,6 +63,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+
+        Gate::policy(Organization::class, OrganizationPolicy::class);
 
         // Re-run tenant/role checks on every Livewire update request, not only the initial page load.
         Livewire::addPersistentMiddleware([EnsureSubdivisionAccess::class]);
