@@ -34,9 +34,10 @@ jobs:
         with:
           # Same as local development and the Vercel runtime (vercel-php@0.9.0).
           php-version: '8.5'
-          # gd, zip and fileinfo: phpoffice/phpspreadsheet (exports); sockets: pestphp/pest-plugin-browser.
+          # gd, zip and fileinfo: phpoffice/phpspreadsheet (exports); sockets: pestphp/pest-plugin-browser;
+          # pdo_pgsql: required by composer.json (Postgres is the database in every environment).
           # composer install refuses to run if any is missing, so they are listed rather than assumed.
-          extensions: mbstring, xml, ctype, iconv, sqlite3, pdo_sqlite, gd, zip, fileinfo, sockets
+          extensions: mbstring, xml, ctype, iconv, sqlite3, pdo_sqlite, pdo_pgsql, gd, zip, fileinfo, sockets
           coverage: none
 
       - name: Get Composer Cache Directory
