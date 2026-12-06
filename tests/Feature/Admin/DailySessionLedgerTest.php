@@ -59,7 +59,7 @@ test('authenticated admin can view financial closeout ledger with aggregated fig
     ]);
 
     // Online Momo Order (GHS 240)
-    Order::create([
+    $onlineOrder = Order::create([
         'organization_id' => $org->id,
         'subdivision_id' => $subdivision->id,
         'reference' => 'TL-ORD-ONLINE-' . uniqid(),
@@ -72,6 +72,17 @@ test('authenticated admin can view financial closeout ledger with aggregated fig
         'payment_method' => PaymentMethod::MobileMoney->value,
         'payment_status' => OrderStatus::Paid->value,
         'paid_at' => now(),
+    ]);
+
+    Attendee::create([
+        'organization_id' => $org->id,
+        'order_id' => $onlineOrder->id,
+        'subdivision_id' => $subdivision->id,
+        'ticket_type_id' => $tier->id,
+        'name' => 'Online Payer',
+        'email' => 'online@gh.com',
+        'phone' => '+233240001122',
+        'qr_code_hash' => hash('sha256', 'ONLINE-PASS-HASH'),
     ]);
 
     // Cash Desk Order (GHS 120)

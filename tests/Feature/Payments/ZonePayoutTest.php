@@ -11,6 +11,7 @@ use App\Models\Organization;
 use App\Models\Subdivision;
 use App\Models\TicketType;
 use App\Models\User;
+use App\Models\ZoneOffering;
 use App\Services\Payment\PaystackSubaccountResolver;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -453,4 +454,19 @@ test('the ledger separates revenue settled to zones from revenue owed to them', 
         ->get(route('admin.payouts'))
         ->assertOk()
         ->assertSeeInOrder(['Settled to subaccounts', 'GHS 100.00', 'Owed to zones', 'GHS 50.00']);
+});
+
+test('offerings never enter the paystack payout reconciliation', function (): void {
+    $admin = User::factory()->create()->assignMembership('admin', $this->org->id);
+
+    ZoneOffering::factory()->create([
+        'organization_id' => $this->org->id,
+        'event_id' => $this->event->id,
+        'subdivision_id' => $this->zone->id,
+        'recorded_by' => $admin->id,
+        'collection_date' => now()->toDateString(),
+        'amount' => 500.0,
+    ]);
+
+    $this->actingAs($admin)->get(route('admin.payouts'))->assertOk()->assertDontSee('GHS 500.00');
 });

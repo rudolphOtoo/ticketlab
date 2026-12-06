@@ -4,17 +4,16 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin;
 
-use App\Enums\OrderStatus;
-use App\Enums\PaymentMethod;
 use App\Models\Attendee;
 use App\Models\Event;
-use App\Models\Order;
 use App\Models\SessionLedger;
 use App\Models\Subdivision;
 use App\Models\TicketType;
 use App\Models\User;
+use App\Reports\EventFinancials;
 use App\Services\Ledger\SessionReportService;
 use App\Support\ActiveEvent;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -72,7 +71,7 @@ class DailySessionLedger extends Component
             }
 
             $orgId = $session->organization_id;
-            $totals = $this->ledgerTotals($orgId);
+            $financials = $this->financials($event, CarbonImmutable::parse($session->opened_at), $orgId);
 
             $zoneBreakdown = array_values(
                 Subdivision::query()
@@ -91,9 +90,9 @@ class DailySessionLedger extends Component
             $session->update([
                 'locked_at' => now(),
                 'locked_by' => auth()->id(),
-                'total_online_momo' => $totals['online'],
-                'total_cash' => $totals['cash'],
-                'total_attendees' => $totals['checked_in'],
+                'total_online_momo' => $financials->online(),
+                'total_cash' => $financials->cash(),
+                'total_attendees' => $financials->checkedIn(),
             ]);
 
             $reportService->snapshot($session, $event, $capacityTotal, $zoneBreakdown);
@@ -194,119 +193,52 @@ class DailySessionLedger extends Component
             : Attendee::query()->where('subdivision_id', $zoneId)->whereIn('ticket_type_id', $tierIds)->count();
     }
 
-    /**
-     * @return array{online: float, cash: float, checked_in: int}
-     */
-    private function ledgerTotals(?int $orgId): array
+    private function financials(?Event $event, CarbonImmutable $date, ?int $orgId = null): EventFinancials
     {
-        $zoneId = $this->zoneId();
-
-        $paidOrders = Order::query()
-            ->where('payment_status', OrderStatus::Paid->value)
-            ->where('organization_id', $orgId)
-            ->when($zoneId, static fn($q, int $zone) => $q->where('subdivision_id', $zone));
-
-        return [
-            'online' => (float) (clone $paidOrders)->where(
-                'payment_method',
-                '!=',
-                PaymentMethod::PhysicalCash->value,
-            )->sum('gross_amount'),
-            'cash' => (float) (clone $paidOrders)->where('payment_method', PaymentMethod::PhysicalCash->value)->sum(
-                'gross_amount',
-            ),
-            'checked_in' => Attendee::query()
-                ->whereNotNull('checked_in_at')
-                ->where('organization_id', $orgId)
-                ->when($zoneId, static fn($q, int $zone) => $q->where('subdivision_id', $zone))
-                ->count(),
-        ];
+        return EventFinancials::for($orgId ?? (int) $this->orgId(), $event?->id, $this->zoneId(), $date);
     }
 
     /**
      * Per-zone revenue and turnout, inside the same tenant and zone scope as the headline totals so the rows
      * always add up to them. Organisation-wide admins also get a row for sales recorded without a zone.
      *
-     * @param Builder<Attendee> $eventAttendees
-     *
-     * @return Collection<int, array{name: string, online: float, cash: float, net: float, online_orders: int, cash_orders: int, admitted: int, issued: int, turnout: int}>
+     * @return Collection<int, array{name: string, online: float, cash: float, net: float, offerings: float, online_orders: int, cash_orders: int, admitted: int, issued: int, turnout: int}>
      */
-    private function zoneRows(?int $orgId, Builder $eventAttendees): Collection
+    private function zoneRows(EventFinancials $financials): Collection
     {
-        $zoneId = $this->zoneId();
-        $revenue = $this->zoneRevenue($orgId);
-        $turnout = (clone $eventAttendees)
-            ->toBase()
-            ->groupBy('subdivision_id')
-            ->select('subdivision_id')
-            ->selectRaw('count(*) as issued')
-            ->selectRaw('sum(case when checked_in_at is not null then 1 else 0 end) as admitted')
-            ->get()
-            ->keyBy(static fn(object $row): string => (string) ($row->subdivision_id ?? 'none'));
-
-        $zones = Subdivision::query()
-            ->where('organization_id', $orgId)
-            ->when($zoneId, static fn($q, int $zone) => $q->whereKey($zone))
-            ->orderBy('name')
-            ->get(['id', 'name'])
-            ->map(static fn(Subdivision $zone): array => ['key' => (string) $zone->id, 'name' => $zone->name])
-            ->toBase();
-
-        if ($zoneId === null && ($revenue->has('none') || $turnout->has('none'))) {
-            $zones->push(['key' => 'none', 'name' => 'No zone']);
-        }
-
-        return $zones->map(static fn(array $zone): array => self::zoneRow(
-            $zone['name'],
-            $revenue->get($zone['key']),
-            $turnout->get($zone['key']),
-        ))->values();
+        return collect($financials->zoneRows)->map(self::zoneRow(...))->values();
     }
 
     /**
-     * Paid online and cash takings per zone, keyed by zone id ('none' for sales without a zone).
-     *
-     * @return Collection<string, \stdClass>
+     * @param array{
+     *     name: string,
+     *     passes: int,
+     *     checked_in: int,
+     *     ticket_online: float,
+     *     ticket_cash: float,
+     *     online_orders: int,
+     *     cash_orders: int,
+     *     offerings: float,
+     *     seeds: float,
+     *     other: float,
+     *     offerings_total: float,
+     *     grand_total: float
+     * } $zone
+     * @return array{name: string, online: float, cash: float, net: float, offerings: float, online_orders: int, cash_orders: int, admitted: int, issued: int, turnout: int}
      */
-    private function zoneRevenue(?int $orgId): Collection
+    private static function zoneRow(array $zone): array
     {
-        $zoneId = $this->zoneId();
-        $cash = PaymentMethod::PhysicalCash->value;
-
-        return Order::query()
-            ->where('payment_status', OrderStatus::Paid->value)
-            ->where('organization_id', $orgId)
-            ->when($zoneId, static fn($q, int $zone) => $q->where('subdivision_id', $zone))
-            ->toBase()
-            ->groupBy('subdivision_id')
-            ->select('subdivision_id')
-            ->selectRaw('coalesce(sum(case when payment_method = ? then gross_amount else 0 end), 0) as cash', [$cash])
-            ->selectRaw('coalesce(sum(case when payment_method != ? then gross_amount else 0 end), 0) as online', [
-                $cash,
-            ])
-            ->selectRaw('sum(case when payment_method = ? then 1 else 0 end) as cash_orders', [$cash])
-            ->selectRaw('sum(case when payment_method != ? then 1 else 0 end) as online_orders', [$cash])
-            ->get()
-            ->keyBy(static fn(object $row): string => (string) ($row->subdivision_id ?? 'none'));
-    }
-
-    /**
-     * @return array{name: string, online: float, cash: float, net: float, online_orders: int, cash_orders: int, admitted: int, issued: int, turnout: int}
-     */
-    private static function zoneRow(string $name, ?\stdClass $sales, ?\stdClass $gate): array
-    {
-        $online = (float) ($sales->online ?? 0);
-        $cash = (float) ($sales->cash ?? 0);
-        $issued = (int) ($gate->issued ?? 0);
-        $admitted = (int) ($gate->admitted ?? 0);
+        $issued = $zone['passes'];
+        $admitted = $zone['checked_in'];
 
         return [
-            'name' => $name,
-            'online' => $online,
-            'cash' => $cash,
-            'net' => $online + $cash,
-            'online_orders' => (int) ($sales->online_orders ?? 0),
-            'cash_orders' => (int) ($sales->cash_orders ?? 0),
+            'name' => $zone['name'],
+            'online' => $zone['ticket_online'],
+            'cash' => $zone['ticket_cash'],
+            'net' => $zone['grand_total'],
+            'offerings' => $zone['offerings_total'],
+            'online_orders' => $zone['online_orders'],
+            'cash_orders' => $zone['cash_orders'],
             'admitted' => $admitted,
             'issued' => $issued,
             'turnout' => $issued > 0 ? (int) round(($admitted / $issued) * 100) : 0,
@@ -317,17 +249,20 @@ class DailySessionLedger extends Component
     {
         $event = $this->getActiveEvent();
         $orgId = $this->orgId();
+        $session = $this->activeSession();
+        $financials = $this->financials(
+            $event,
+            CarbonImmutable::parse($session === null ? now() : $session->opened_at),
+        );
 
-        $totals = $this->ledgerTotals($orgId);
-
-        // Gate turnout and the live feed follow the active event; cash and online totals stay per daily session.
+        // Gate turnout and the live feed follow the active event; money follows the daily session.
         $eventAttendees = Attendee::query()
             ->where('organization_id', $orgId)
             ->when($this->zoneId(), static fn($q, int $zone) => $q->where('subdivision_id', $zone))
             ->when($event, static fn($q, Event $active) => $q->whereIn('ticket_type_id', TicketType::query()
                 ->select('id')
                 ->where('event_id', $active->id)));
-        $turnoutCount = (clone $eventAttendees)->whereNotNull('checked_in_at')->count();
+        $turnoutCount = $financials->checkedIn();
 
         $capacityTotal = $this->capacityTotal($event);
         if ($capacityTotal === 0) {
@@ -336,7 +271,7 @@ class DailySessionLedger extends Component
 
         $turnoutRate = (int) round(($turnoutCount / $capacityTotal) * 100);
 
-        $zoneRows = $this->zoneRows($orgId, $eventAttendees);
+        $zoneRows = $this->zoneRows($financials);
 
         $liveGateFeed = (clone $eventAttendees)
             ->with(['subdivision', 'ticketType'])
@@ -347,10 +282,11 @@ class DailySessionLedger extends Component
 
         return view('livewire.admin.daily-session-ledger', [
             'event' => $event,
-            'session' => $this->activeSession(),
-            'grossRevenue' => $totals['online'] + $totals['cash'],
-            'totalOnlinePaystack' => $totals['online'],
-            'totalGateCash' => $totals['cash'],
+            'session' => $session,
+            'grossRevenue' => $financials->grandTotal(),
+            'totalOnlinePaystack' => $financials->online(),
+            'totalGateCash' => $financials->cash(),
+            'totalOfferings' => $financials->offeringsTotal(),
             'turnoutCount' => $turnoutCount,
             'capacityTotal' => $capacityTotal,
             'turnoutRate' => $turnoutRate,

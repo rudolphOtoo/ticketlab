@@ -68,7 +68,7 @@ class DataExportCentral extends Component
     }
 
     /**
-     * The Excel analytics report: the styled roster plus a dashboard with native revenue and check-in charts.
+     * The Excel analytics report: styled roster, revenue dashboard, offerings audit trail and daily breakdown.
      */
     public function exportAnalyticsXlsx(): BinaryFileResponse
     {
