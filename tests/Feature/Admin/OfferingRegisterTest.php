@@ -135,7 +135,7 @@ test('recordings are refused once the zone session for that day is locked', func
     expect(ZoneOffering::query()->count())->toBe(0);
 });
 
-test('identical entries are rejected as duplicates', function () {
+test('the same entry submitted twice in quick succession is refused as a double submit', function () {
     $recorder = app(OfferingRecorder::class);
     $attributes = [
         'event_id' => $this->event->id,
@@ -152,6 +152,48 @@ test('identical entries are rejected as duplicates', function () {
         ->toThrow(Illuminate\Validation\ValidationException::class);
 
     expect(ZoneOffering::query()->count())->toBe(1);
+});
+
+test('two identical collections can both be recorded once the double-submit window has passed', function () {
+    // e.g. two collectors hand in GHS 100 in the same service; only a same-second retry is a mistake.
+    $recorder = app(OfferingRecorder::class);
+    $attributes = [
+        'event_id' => $this->event->id,
+        'subdivision_id' => $this->zone->id,
+        'collection_date' => now()->toDateString(),
+        'program_day_label' => 'Evening offering',
+        'category' => OfferingCategory::Offering,
+        'amount' => '100',
+    ];
+
+    $recorder->record($this->zoneAdmin, $attributes);
+    $this->travel(3)->minutes();
+    $recorder->record($this->zoneAdmin, $attributes);
+
+    expect(ZoneOffering::query()->count())->toBe(2);
+});
+
+test('a different collector may hand in the same amount immediately', function () {
+    $recorder = app(OfferingRecorder::class);
+    $attributes = [
+        'event_id' => $this->event->id,
+        'subdivision_id' => $this->zone->id,
+        'collection_date' => now()->toDateString(),
+        'category' => OfferingCategory::Offering,
+        'amount' => '250',
+    ];
+
+    $recorder->record($this->zoneAdmin, $attributes);
+
+    $secondCollector = User::factory()->create([
+        'organization_id' => $this->org->id,
+        'subdivision_id' => $this->zone->id,
+        'role' => $this->zoneAdmin->role,
+    ]);
+
+    $recorder->record($secondCollector, $attributes);
+
+    expect(ZoneOffering::query()->count())->toBe(2);
 });
 
 test('an offering can be edited and deleted, leaving an audit trail', function () {
