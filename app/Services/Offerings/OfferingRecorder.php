@@ -75,7 +75,7 @@ final class OfferingRecorder
                 'notes' => $notes,
             ]);
 
-            $this->assertNotDuplicate($offering, null);
+            $this->assertNotDoubleSubmitted($actor, $offering);
             $offering->save();
 
             $this->audit($actor, $offering, 'offering.recorded', ['after' => self::summary($offering)]);
@@ -127,7 +127,6 @@ final class OfferingRecorder
             $offering->forceFill($changes);
             $offering->event_id = $event->id;
 
-            $this->assertNotDuplicate($offering, $offering->id);
             $offering->save();
 
             $this->audit($actor, $offering, 'offering.updated', [
@@ -361,13 +360,21 @@ final class OfferingRecorder
     }
 
     /**
+     * Two collectors can legitimately hand in the same amount for the same service, so this is deliberately not a
+     * uniqueness rule: it only refuses the same collector re-submitting the same entry within a couple of minutes
+     * (a retried POST or a second tab), which is the shape an accidental double entry actually takes.
+     */
+    private const DOUBLE_SUBMIT_WINDOW_SECONDS = 120;
+
+    /**
      * @param ZoneOffering $probe A model carrying the values to check; it does not need to exist yet.
      */
-    private function assertNotDuplicate(ZoneOffering $probe, ?int $ignoreId): void
+    private function assertNotDoubleSubmitted(User $actor, ZoneOffering $probe): void
     {
-        $duplicate = ZoneOffering::query()
+        $recent = ZoneOffering::query()
             ->where('organization_id', $probe->organization_id)
             ->where('event_id', $probe->event_id)
+            ->where('recorded_by', $actor->id)
             ->whereDate('collection_date', $probe->collection_date->format('Y-m-d'))
             ->where('category', $probe->category->value)
             ->where('currency', $probe->currency)
@@ -382,13 +389,12 @@ final class OfferingRecorder
                 static fn(Builder $query) => $query->whereNull('program_day_label'),
                 static fn(Builder $query) => $query->where('program_day_label', $probe->program_day_label),
             )
-            ->when($ignoreId !== null, static fn(Builder $query) => $query->where('id', '!=', $ignoreId))
-            ->lockForUpdate()
+            ->where('created_at', '>=', now()->subSeconds(self::DOUBLE_SUBMIT_WINDOW_SECONDS))
             ->exists();
 
-        if ($duplicate) {
+        if ($recent) {
             throw ValidationException::withMessages([
-                'amount' => 'An identical offering is already recorded for this time and label.',
+                'amount' => 'This entry was just recorded by you. Check the register before adding it again.',
             ]);
         }
     }
