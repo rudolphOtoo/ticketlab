@@ -65,6 +65,41 @@
         </div>
     </section>
 
+    <section class="{{ $sectionClass }}" data-paystack-settings>
+        <h2 class="text-sm font-bold">Paystack gateway &amp; settlement</h2>
+        <p class="text-[11px] text-[var(--text-secondary)]">Use the platform Paystack account, or store this organisation's own keys. Own keys are encrypted and only ever used for this organisation.</p>
+        <div class="grid gap-4 sm:grid-cols-2">
+            <div class="sm:col-span-2">
+                <label for="onboard-paystack-account" class="{{ $labelClass }}">Paystack account</label>
+                <select id="onboard-paystack-account" wire:model.live="paystackUsesPlatform" class="{{ $inputClass }}">
+                    <option value="1">Platform account</option>
+                    <option value="0">This organisation's own account</option>
+                </select>
+            </div>
+            @unless ($paystackUsesPlatform)
+                <div>
+                    <label for="onboard-paystack-secret" class="{{ $labelClass }}">Secret key</label>
+                    <input id="onboard-paystack-secret" type="password" wire:model="paystackSecretKey" autocomplete="new-password" placeholder="sk_live_…" class="{{ $inputClass }} font-mono" />
+                    @error('paystackSecretKey') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label for="onboard-paystack-public" class="{{ $labelClass }}">Public key (optional)</label>
+                    <input id="onboard-paystack-public" type="text" wire:model="paystackPublicKey" placeholder="pk_live_…" class="{{ $inputClass }} font-mono" />
+                    @error('paystackPublicKey') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
+                </div>
+                <div class="sm:col-span-2 rounded-xl bg-[var(--bg-subtle)] p-3 text-[11px] text-[var(--text-secondary)]">
+                    Webhook URL for their Paystack dashboard:
+                    <span class="block break-all font-mono text-[var(--text-primary)]">{{ url('/api/paystack/webhook') }}/{{ $slug !== '' ? $slug : 'org-slug' }}</span>
+                    Codes below are checked against these keys before saving.
+                </div>
+            @endunless
+            <label class="flex items-center gap-2 text-xs font-medium">
+                <input type="checkbox" wire:model="paystackLocked" class="size-4 rounded border-[var(--border-hairline)]" />
+                Lock Paystack settings for this organisation
+            </label>
+        </div>
+    </section>
+
     <section class="{{ $sectionClass }}">
         <div class="flex items-center justify-between">
             <h2 class="text-sm font-bold">{{ \Illuminate\Support\Str::plural($zoneWord) }} and payout accounts</h2>

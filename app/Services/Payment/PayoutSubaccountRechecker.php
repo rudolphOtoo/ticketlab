@@ -109,7 +109,7 @@ final readonly class PayoutSubaccountRechecker
             return 'unreachable';
         }
 
-        $reason = (string) $this->subaccounts->rejectionReason($result);
+        $reason = (string) $this->subaccounts->rejectionReason($result, $zone->organization);
         Log::error('Payout subaccount rejected on re-check; the zone can no longer take payments.', [
             'organization_id' => $zone->organization_id,
             'subdivision_id' => $zone->id,

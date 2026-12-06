@@ -27,6 +27,15 @@ Route::post('api/paystack/webhook', [PaystackWebhookController::class, 'handle']
     ->middleware('throttle:300,1')
     ->withoutMiddleware([ValidateCsrfToken::class]);
 
+// Organisations using their own Paystack account configure this URL in their dashboard.
+Route::post('api/paystack/webhook/{organization:slug}', [
+    PaystackWebhookController::class,
+    'handleForOrganization',
+])
+    ->name('public.paystack.webhook.organization')
+    ->middleware('throttle:300,1')
+    ->withoutMiddleware([ValidateCsrfToken::class]);
+
 Route::get('events', EventDirectory::class)->name('public.events.index');
 
 Route::get('tickets/{order:reference}', TicketShow::class)->name('public.tickets.show')->middleware('throttle:60,1');
