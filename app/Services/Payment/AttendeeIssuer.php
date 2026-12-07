@@ -26,6 +26,7 @@ class AttendeeIssuer
         $attendeeNames = $metadata['attendee_names'] ?? [];
         $attendeeEmails = $metadata['attendee_emails'] ?? [];
         $customFields = $metadata['custom_fields'] ?? $metadata['form_responses'] ?? [];
+        $perAttendeeFields = $metadata['attendee_custom_fields'] ?? null;
 
         for ($index = 0; $index < $quantity; $index++) {
             $name =
@@ -33,6 +34,9 @@ class AttendeeIssuer
                 ?? $order->customer_name . ($quantity > 1 ? ' #' . ($index + 1) : '');
 
             $email = $this->attendeeValue($attendeeEmails, $index) ?? $order->customer_email;
+            $resolvedCustomFields = is_array($perAttendeeFields) && array_key_exists($index, $perAttendeeFields)
+                ? $perAttendeeFields[$index]
+                : $customFields;
 
             $passes[] = Attendee::query()->create([
                 'order_id' => $order->getKey(),
@@ -45,7 +49,7 @@ class AttendeeIssuer
                 'qr_code_hash' => $this->generateQrHash($order, $index),
                 'checked_in_at' => null,
                 'checked_in_by' => null,
-                'custom_fields' => is_array($customFields) ? $customFields : null,
+                'custom_fields' => is_array($resolvedCustomFields) ? $resolvedCustomFields : null,
             ]);
         }
 

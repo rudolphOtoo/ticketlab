@@ -622,82 +622,56 @@
                         </div>
                     @endif
 
-                    <!-- Dynamic Attendee Questionnaire Injection -->
-                    @if ($formFields->isNotEmpty())
-                        <div class="border-t border-[var(--border-hairline)] pt-4 space-y-4">
-                            <div>
-                                <h4 class="text-xs font-bold text-[var(--text-primary)]">Additional Information</h4>
-                                <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">Please provide the details requested by the organizer.</p>
-                            </div>
-
-                            <div class="space-y-3.5">
-                                @foreach ($formFields as $field)
+                    <!-- Dynamic Questionnaire: order-scoped questions appear once; per-ticket questions repeat. -->
+                    @if ($orderFormFields->isNotEmpty() || $attendeeFormFields->isNotEmpty())
+                        <div class="border-t border-[var(--border-hairline)] pt-4 space-y-4" data-questionnaire>
+                            @if ($orderFormFields->isNotEmpty())
+                                <div class="space-y-3.5" data-order-questions>
                                     <div>
-                                        <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                                            {{ $field->label }}
-                                            @if ($field->is_required)
-                                                <span class="text-rose-500">*</span>
-                                            @endif
-                                        </label>
-
-                                        @if ($field->field_type === 'textarea')
-                                            <textarea
-                                                wire:model="customFieldResponses.{{ $field->field_key }}"
-                                                rows="2"
-                                                placeholder="{{ $field->placeholder ?: 'Type your response here...' }}"
-                                                class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3.5 py-2 text-xs shadow-xs focus:border-[var(--border-focused)] focus:outline-hidden"
-                                            ></textarea>
-                                        @elseif ($field->field_type === 'select')
-                                            <select
-                                                wire:model="customFieldResponses.{{ $field->field_key }}"
-                                                class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3.5 py-2 text-xs shadow-xs focus:border-[var(--border-focused)] focus:outline-hidden"
-                                            >
-                                                <option value="">{{ $field->placeholder ?: '-- Select an option --' }}</option>
-                                                @foreach ($field->options ?? [] as $opt)
-                                                    <option value="{{ $opt }}">{{ $opt }}</option>
-                                                @endforeach
-                                            </select>
-                                        @elseif ($field->field_type === 'radio')
-                                            <div class="space-y-1.5 pt-0.5">
-                                                @foreach ($field->options ?? [] as $opt)
-                                                    <label class="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-                                                        <input
-                                                             type="radio"
-                                                            wire:model="customFieldResponses.{{ $field->field_key }}"
-                                                            value="{{ $opt }}"
-                                                            class="text-[var(--color-primary)] focus:ring-[var(--border-focused)]"
-                                                        />
-                                                        <span>{{ $opt }}</span>
-                                                    </label>
-                                                @endforeach
-                                            </div>
-                                        @elseif ($field->field_type === 'checkbox')
-                                            <label class="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-                                                <input
-                                                    type="checkbox"
-                                                    wire:model="customFieldResponses.{{ $field->field_key }}"
-                                                    class="size-4 rounded text-[var(--color-primary)] focus:ring-[var(--border-focused)] mt-0.5 cursor-pointer"
-                                                />
-                                                <span>{{ $field->placeholder ?: 'Yes, I confirm / accept.' }}</span>
-                                            </label>
-                                        @else
-                                            <input
-                                                type="text"
-                                                wire:model="customFieldResponses.{{ $field->field_key }}"
-                                                placeholder="{{ $field->placeholder ?: 'Type your response...' }}"
-                                                class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3.5 py-2 text-xs shadow-xs focus:border-[var(--border-focused)] focus:outline-hidden"
-                                            />
-                                        @endif
-
-                                        @error('customFieldResponses.' . $field->field_key)
-                                            <p class="mt-1 text-xs text-rose-500">{{ $message }}</p>
-                                        @enderror
-                                        @error('formResponses.' . $field->field_key)
-                                            <p class="mt-1 text-xs text-rose-500">{{ $message }}</p>
-                                        @enderror
+                                        <h4 class="text-xs font-bold text-[var(--text-primary)]">Additional Information</h4>
+                                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">These answers apply to the whole order.</p>
                                     </div>
-                                @endforeach
-                            </div>
+
+                                    @foreach ($orderFormFields as $field)
+                                        @include('livewire.public.partials.question-field', [
+                                            'field' => $field,
+                                            'answerPath' => 'customFieldResponses.' . $field->field_key,
+                                            'idPrefix' => 'order',
+                                        ])
+                                    @endforeach
+                                </div>
+                            @endif
+
+                            @if ($attendeeFormFields->isNotEmpty())
+                                <div class="space-y-3 border-t border-[var(--border-hairline)] pt-4" data-attendee-questions>
+                                    <div>
+                                        <h4 class="text-xs font-bold text-[var(--text-primary)]">Per-ticket Information</h4>
+                                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">Each ticket needs its own answers. We show one section per pass in your order.</p>
+                                    </div>
+
+                                    @for ($ticketIndex = 0; $ticketIndex < $maxPerOrder; $ticketIndex++)
+                                        <fieldset
+                                            wire:key="attendee-questions-{{ $ticketIndex }}"
+                                            x-show="quantity > {{ $ticketIndex }}"
+                                            x-cloak
+                                            class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 p-3.5 space-y-3"
+                                        >
+                                            <legend class="px-1 text-xs font-bold text-[var(--text-primary)]">
+                                                Ticket #{{ $ticketIndex + 1 }} —
+                                                <span x-text="ticket?.name">{{ $initialTicket['name'] ?? 'Selected ticket' }}</span>
+                                            </legend>
+
+                                            @foreach ($attendeeFormFields as $field)
+                                                @include('livewire.public.partials.question-field', [
+                                                    'field' => $field,
+                                                    'answerPath' => 'customFieldResponses.' . $field->field_key . '__per_attendee.' . $ticketIndex,
+                                                    'idPrefix' => 'ticket-' . $ticketIndex,
+                                                ])
+                                            @endforeach
+                                        </fieldset>
+                                    @endfor
+                                </div>
+                            @endif
                         </div>
                     @endif
 

@@ -260,6 +260,12 @@ class EventShow extends Component
             : 'Day 1');
 
         $formFields = $event->formFields;
+        $orderFormFields = $formFields
+            ->filter(static fn(EventFormField $field): bool => $field->isPerOrder())
+            ->values();
+        $attendeeFormFields = $formFields
+            ->filter(static fn(EventFormField $field): bool => $field->isPerAttendee())
+            ->values();
         $customization = is_array($event->customization) ? $event->customization : [];
         $viewingSpeaker = $this->viewingSpeakerId !== null
             ? $speakers->firstWhere('id', $this->viewingSpeakerId)
@@ -284,6 +290,9 @@ class EventShow extends Component
             'scheduleDays' => $scheduleDays,
             'faqs' => $faqs,
             'formFields' => $formFields,
+            'orderFormFields' => $orderFormFields,
+            'attendeeFormFields' => $attendeeFormFields,
+            'maxPerOrder' => self::MAX_PER_ORDER,
             'customization' => $customization,
             'viewingSpeaker' => $viewingSpeaker,
         ]);
@@ -547,6 +556,7 @@ class EventShow extends Component
         [$fieldRules, $messages] = $this->customFieldRules(
             $formFields,
             $useFormResponses ? 'formResponses' : 'customFieldResponses',
+            $this->quantity,
         );
 
         return [
@@ -584,7 +594,7 @@ class EventShow extends Component
     ): array {
         // The reservation is resized to the requested quantity, so it is the source of truth here.
         $quantity = $reservation->quantity;
-        [$customFieldsData, $rawAnswers] = $this->questionnaireAnswers($formFields);
+        [$customFieldsData, $rawAnswers, $perAttendee] = $this->questionnaireAnswers($formFields, $quantity);
 
         $organization = $ticketType->event->organization;
         $netAmount = round((float) $ticketType->price * $quantity, precision: 2);
@@ -611,6 +621,7 @@ class EventShow extends Component
                 'reservation_expires_at' => $reservation->expires_at->toIso8601String(),
                 'custom_fields' => $customFieldsData,
                 'form_responses' => $rawAnswers,
+                'attendee_custom_fields' => $perAttendee,
             ],
         ];
     }
@@ -622,44 +633,88 @@ class EventShow extends Component
      *
      * @return array{array<string, list<mixed>>, array<string, string>}
      */
-    private function customFieldRules(Collection $formFields, string $prefix): array
+    private function customFieldRules(Collection $formFields, string $prefix, int $quantity): array
     {
         $rules = [];
         $messages = [];
+        $ticketCount = max(1, min($quantity, self::MAX_PER_ORDER));
 
         foreach ($formFields as $field) {
             $key = $prefix . '.' . $field->field_key;
-            $isCheckbox = $field->field_type === 'checkbox';
+            $options = $field->normalizedOptions();
+            $hasChoices = $options !== [] && in_array($field->field_type, EventFormField::OPTION_TYPES, true);
+            $isMultiSelect = $field->field_type === 'checkbox' && $hasChoices;
+            $isBooleanCheckbox = $field->isBooleanCheckbox();
 
             $presence = match (true) {
                 !$field->is_required => 'nullable',
-                $isCheckbox => 'accepted',
+                $isBooleanCheckbox => 'accepted',
                 default => 'required',
             };
 
+            $typeRules = match (true) {
+                $field->field_type === 'textarea' => ['string', 'max:2000'],
+                $field->field_type === 'number' => ['numeric'],
+                $field->field_type === 'email' => ['string', 'email:rfc', 'max:255'],
+                $field->field_type === 'phone' => ['string', 'max:50', 'regex:/^[0-9+()\-\s]{7,50}$/'],
+                $field->field_type === 'date' => ['date'],
+                $isMultiSelect => ['array'],
+                $hasChoices => ['string', Rule::in($options)],
+                in_array($field->field_type, ['select', 'radio'], true) => ['string', 'max:255'],
+                $isBooleanCheckbox => ['boolean'],
+                default => ['string', 'max:255'],
+            };
+
+            if ($field->isPerAttendee()) {
+                $groupKey = $key . '__per_attendee';
+                $rules[$groupKey] = ['nullable', 'array'];
+
+                for ($index = 0; $index < $ticketCount; $index++) {
+                    $ticketKey = $groupKey . '.' . $index;
+
+                    if ($presence !== 'nullable') {
+                        $messages["{$ticketKey}.{$presence}"] = $isBooleanCheckbox
+                            ? "Please confirm/check {$field->label} for ticket #" . ($index + 1) . '.'
+                            : "Please provide an answer for {$field->label} for ticket #" . ($index + 1) . '.';
+                    }
+
+                    if ($isMultiSelect) {
+                        $rules[$ticketKey] = [$presence, 'array'];
+                        $rules[$ticketKey . '.*'] = ['string', Rule::in($options)];
+                        $messages["{$ticketKey}.*.in"] =
+                            "Please select valid options for {$field->label} on ticket #" . ($index + 1) . '.';
+
+                        continue;
+                    }
+
+                    $rules[$ticketKey] = [$presence, ...$typeRules];
+
+                    if ($hasChoices) {
+                        $messages["{$ticketKey}.in"] =
+                            "Please select a valid option for {$field->label} on ticket #" . ($index + 1) . '.';
+                    }
+                }
+
+                continue;
+            }
+
             if ($presence !== 'nullable') {
-                $messages["{$key}.{$presence}"] = $isCheckbox
+                $messages["{$key}.{$presence}"] = $isBooleanCheckbox
                     ? "Please confirm/check {$field->label}."
                     : "Please provide an answer for {$field->label}.";
             }
 
-            $options = array_values(array_filter($field->options ?? []));
-            $hasChoices = in_array($field->field_type, ['select', 'radio'], true) && $options !== [];
+            if ($isMultiSelect) {
+                $rules[$key] = [$presence, 'array'];
+                $rules["{$key}.*"] = ['string', Rule::in($options)];
+                $messages["{$key}.*.in"] = "Please select valid options for {$field->label}.";
+            } else {
+                $rules[$key] = [$presence, ...$typeRules];
 
-            $typeRules = match (true) {
-                $field->field_type === 'textarea' => ['string', 'max:1000'],
-                // Rule::in quotes each option, so answers containing commas validate correctly.
-                $hasChoices => ['string', Rule::in($options)],
-                in_array($field->field_type, ['select', 'radio'], true) => ['string', 'max:255'],
-                $isCheckbox => ['boolean'],
-                default => ['string', 'max:255'],
-            };
-
-            if ($hasChoices) {
-                $messages["{$key}.in"] = "Please select a valid option for {$field->label}.";
+                if ($hasChoices) {
+                    $messages["{$key}.in"] = "Please select a valid option for {$field->label}.";
+                }
             }
-
-            $rules[$key] = [$presence, ...$typeRules];
         }
 
         return [$rules, $messages];
@@ -668,28 +723,158 @@ class EventShow extends Component
     /**
      * Sanitised questionnaire answers, both labelled (for staff exports) and raw (for re-validation).
      *
+     * Answers are keyed by stable field id so renaming labels/keys later does not orphan historical values.
+     *
      * @param Collection<int, EventFormField> $formFields
      *
-     * @return array{array<string, array{label: string, value: mixed}>, array<string, mixed>}
+     * @return array{
+     *     array<string, array{id: int, key: string, label: string, type: string, value: mixed}>,
+     *     array<string, mixed>,
+     *     list<array<string, array{id: int, key: string, label: string, type: string, value: mixed}>>
+     * }
      */
-    private function questionnaireAnswers(Collection $formFields): array
+    private function questionnaireAnswers(Collection $formFields, int $quantity = 1): array
     {
+        /** @var array<string, array{id: int, key: string, label: string, type: string, value: mixed}> $customFieldsData */
         $customFieldsData = [];
+        /** @var array<string, mixed> $rawAnswers */
         $rawAnswers = [];
-        foreach ($formFields as $field) {
-            $val = $this->customFieldResponses[$field->field_key] ?? $this->formResponses[$field->field_key] ?? null;
+        /** @var list<array<string, array{id: int, key: string, label: string, type: string, value: mixed}>> $perAttendee */
+        $perAttendee = [];
 
-            if ($val !== null && $val !== '') {
-                $cleanVal = is_string($val) ? trim(strip_tags($val)) : $val;
-                $customFieldsData[$field->field_key] = [
-                    'label' => $field->label,
-                    'value' => $cleanVal,
-                ];
-                $rawAnswers[$field->field_key] = $cleanVal;
+        for ($index = 0; $index < max(1, $quantity); $index++) {
+            $perAttendee[$index] = [];
+        }
+
+        $ticketCount = max(1, $quantity);
+
+        foreach ($formFields as $field) {
+            $storageKey = (string) $field->field_key;
+
+            if ($field->isPerOrder()) {
+                $val = $this->customFieldResponses[$storageKey] ?? $this->formResponses[$storageKey] ?? null;
+                $cleanVal = $this->sanitizeAnswerValue($field, $val);
+
+                if ($this->isBlankAnswer($cleanVal)) {
+                    continue;
+                }
+
+                $payload = $this->answerPayload($field, $cleanVal);
+                $customFieldsData[$storageKey] = $payload;
+                $rawAnswers[$storageKey] = $cleanVal;
+
+                // Order-scoped answers apply to every pass in the order.
+                for ($index = 0; $index < $ticketCount; $index++) {
+                    $perAttendee[$index][$storageKey] = $payload;
+                }
+
+                continue;
+            }
+
+            $perValues =
+                $this->customFieldResponses[$storageKey . '__per_attendee']
+                ?? $this->formResponses[$storageKey . '__per_attendee']
+                ?? [];
+
+            for ($index = 0; $index < $ticketCount; $index++) {
+                $val = is_array($perValues) && array_key_exists($index, $perValues) ? $perValues[$index] : null;
+                $cleanVal = $this->sanitizeAnswerValue($field, $val);
+
+                if ($this->isBlankAnswer($cleanVal)) {
+                    continue;
+                }
+
+                $payload = $this->answerPayload($field, $cleanVal);
+                $perAttendee[$index][$storageKey] = $payload;
+
+                // Order-level map keeps the first answer so older consumers still see something useful.
+                if (!array_key_exists($storageKey, $customFieldsData)) {
+                    $customFieldsData[$storageKey] = $payload;
+                    $rawAnswers[$storageKey] = $cleanVal;
+                }
             }
         }
 
-        return [$customFieldsData, $rawAnswers];
+        return [$customFieldsData, $rawAnswers, $perAttendee];
+    }
+
+    /**
+     * @return array{id: int, key: string, label: string, type: string, value: mixed}
+     */
+    private function answerPayload(EventFormField $field, mixed $value): array
+    {
+        return [
+            'id' => (int) $field->id,
+            'key' => (string) $field->field_key,
+            'label' => (string) $field->label,
+            'type' => (string) $field->field_type,
+            'value' => $value,
+        ];
+    }
+
+    private function sanitizeAnswerValue(EventFormField $field, mixed $value): mixed
+    {
+        $options = $field->normalizedOptions();
+        $isMultiSelect = $field->field_type === 'checkbox' && $options !== [];
+
+        if ($isMultiSelect) {
+            $values = is_array($value) ? $value : ($value === null || $value === '' ? [] : [$value]);
+            $allowed = array_fill_keys(array_map(static fn(string $o): string => mb_strtolower($o), $options), true);
+            $clean = [];
+
+            foreach ($values as $item) {
+                if (!is_scalar($item)) {
+                    continue;
+                }
+
+                $text = trim(strip_tags((string) $item));
+
+                if ($text === '' || !isset($allowed[mb_strtolower($text)])) {
+                    continue;
+                }
+
+                $clean[] = $text;
+            }
+
+            return array_values(array_unique($clean));
+        }
+
+        if ($field->isBooleanCheckbox()) {
+            return filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) === true;
+        }
+
+        if (is_array($value)) {
+            $value = implode(', ', array_map(static fn(mixed $item): string => is_scalar($item)
+                ? (string) $item
+                : '', $value));
+        }
+
+        if (!is_scalar($value)) {
+            return null;
+        }
+
+        $text = trim(strip_tags((string) $value));
+
+        if ($text === '') {
+            return '';
+        }
+
+        if (in_array($field->field_type, ['select', 'radio'], true) && $options !== []) {
+            $allowed = array_fill_keys(array_map(static fn(string $o): string => mb_strtolower($o), $options), true);
+
+            return isset($allowed[mb_strtolower($text)]) ? $text : $text;
+        }
+
+        return match ($field->field_type) {
+            'number' => is_numeric($text) ? $text + 0 : $text,
+            'email' => mb_strtolower($text),
+            default => $text,
+        };
+    }
+
+    private function isBlankAnswer(mixed $value): bool
+    {
+        return $value === null || $value === '' || $value === [];
     }
 
     /**
