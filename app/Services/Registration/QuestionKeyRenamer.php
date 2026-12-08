@@ -14,6 +14,9 @@ use App\Models\Order;
  * Answers live under the question's field_key in three places on an order (custom_fields, form_responses and one map
  * per pass in attendee_custom_fields) and in each pass's own custom_fields. Without this, renaming the key in the
  * studio leaves every earlier answer under a key nothing reads any more.
+ *
+ * Where the new key already holds an answer, that answer is left alone and so is the old entry: a rename must never
+ * overwrite or discard an answer a buyer actually gave.
  */
 final class QuestionKeyRenamer
 {
@@ -100,6 +103,12 @@ final class QuestionKeyRenamer
     private function rekey(array $answers, string $from, string $to): array
     {
         if (!array_key_exists($from, $answers)) {
+            return $answers;
+        }
+
+        // The new key already holds an answer, so it stays as it is: overwriting it would replace what was
+        // recorded against that key, and discarding the old entry would destroy a real answer.
+        if (array_key_exists($to, $answers)) {
             return $answers;
         }
 
