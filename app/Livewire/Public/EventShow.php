@@ -723,7 +723,10 @@ class EventShow extends Component
     /**
      * Sanitised questionnaire answers, both labelled (for staff exports) and raw (for re-validation).
      *
-     * Answers are keyed by stable field id so renaming labels/keys later does not orphan historical values.
+     * Answers are keyed by the field's `field_key` (the same key the buyer's input is bound to). Each payload also
+     * carries the field's id and label, which is how an export tells two questions apart after a key collision.
+     * Renaming a question's key in the studio moves the answers already stored under the old key to the new one, but
+     * never replaces an answer the new key already holds.
      *
      * @param Collection<int, EventFormField> $formFields
      *
@@ -840,6 +843,12 @@ class EventShow extends Component
         }
 
         if ($field->isBooleanCheckbox()) {
+            // An untouched optional box is absent from the payload, not a deliberate "no"; only a value the
+            // guest actually sent is coerced, so blank questions stay unanswered instead of storing false.
+            if ($value === null || $value === '') {
+                return null;
+            }
+
             return filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) === true;
         }
 
@@ -859,12 +868,8 @@ class EventShow extends Component
             return '';
         }
 
-        if (in_array($field->field_type, ['select', 'radio'], true) && $options !== []) {
-            $allowed = array_fill_keys(array_map(static fn(string $o): string => mb_strtolower($o), $options), true);
-
-            return isset($allowed[mb_strtolower($text)]) ? $text : $text;
-        }
-
+        // Select/radio answers are stored as typed even when the option list has since changed, so editing a
+        // question never drops answers that were already submitted against it.
         return match ($field->field_type) {
             'number' => is_numeric($text) ? $text + 0 : $text,
             'email' => mb_strtolower($text),

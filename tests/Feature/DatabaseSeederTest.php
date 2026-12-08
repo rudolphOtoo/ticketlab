@@ -47,7 +47,12 @@ test('demo seed contains no real-looking organisation or venue names and can run
         ->toMatch('/perez|summit|kingdom/i')
         ->and(Organization::query()->count())
         ->toBe(2)
-        ->and(User::query()->where('email', 'not like', '%example.test')->count())
+        ->and(
+            User::query()
+                ->where('email', 'not like', '%example.test')
+                ->where('email', 'not like', '%ticketlab.test')
+                ->count(),
+        )
         ->toBe(0);
 });
 

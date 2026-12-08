@@ -293,6 +293,10 @@ to the server's disk, and there is no private file storage at all.
 
 ## Local development
 
+TicketLab runs on Postgres in every environment, so PHP 8.3+ with **`pdo_pgsql`** enabled is a hard
+requirement: `composer install` refuses to run without it. Enable it in `php.ini` as `extension = pdo_pgsql`
+(and restart PHP), or the app boots with `could not find driver`.
+
 ```bash
 composer install && npm install
 cp .env.example .env && php artisan key:generate

@@ -111,7 +111,8 @@ class Attendee extends Model
     /**
      * The buyer's answer to one registration question, or null when it was left unanswered.
      *
-     * Answers are stored by stable field id (preferred), and also keyed by field_key for legacy reads.
+     * Answers are stored under the field's `field_key`; the map key and the payload's own `key` metadata are both
+     * matched case-insensitively. A legacy numeric id works only where a stored map was keyed that way.
      * Stored values may be wrapped ({id,key,label,type,value}) or bare (legacy/manual).
      */
     public function answerFor(string|int $fieldKeyOrId): mixed

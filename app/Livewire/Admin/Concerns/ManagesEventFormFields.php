@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin\Concerns;
 
+use App\Models\Event;
 use App\Models\EventFormField;
+use App\Services\Registration\QuestionKeyRenamer;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -158,7 +161,7 @@ trait ManagesEventFormFields
             ? $this->normalizedFieldOptions()
             : null;
 
-        $this->flashMessage = $this->persistField($event->id, $options) ?? $this->flashMessage;
+        $this->flashMessage = $this->persistField($event, $options) ?? $this->flashMessage;
 
         $this->isFieldModalOpen = false;
         $this->editingFieldId = null;
@@ -169,7 +172,7 @@ trait ManagesEventFormFields
      *
      * @param list<string>|null $options
      */
-    private function persistField(int $eventId, ?array $options): ?string
+    private function persistField(Event $event, ?array $options): ?string
     {
         $attributes = [
             'field_key' => $this->field_key,
@@ -185,7 +188,7 @@ trait ManagesEventFormFields
         if ($this->editingFieldId === null) {
             EventFormField::create([
                 'organization_id' => $this->organizationId,
-                'event_id' => $eventId,
+                'event_id' => $event->id,
                 ...$attributes,
                 'is_active' => true,
             ]);
@@ -199,9 +202,20 @@ trait ManagesEventFormFields
             return null;
         }
 
-        $field->update($attributes);
+        $previousKey = $field->field_key;
 
-        return "Questionnaire field '{$field->label}' updated.";
+        // A renamed key is a new storage key, so the answers already recorded have to move with it.
+        $moved = DB::transaction(function () use ($field, $attributes, $event, $previousKey): int {
+            $field->update($attributes);
+
+            return $previousKey === $field->field_key
+                ? 0
+                : app(QuestionKeyRenamer::class)->rename($event, $previousKey, $field->field_key);
+        });
+
+        return $moved > 0
+            ? "Questionnaire field '{$field->label}' updated, and {$moved} stored answer set(s) now follow its new key."
+            : "Questionnaire field '{$field->label}' updated.";
     }
 
     public function updateFieldScope(int $id, string $scope): void
@@ -350,25 +364,6 @@ trait ManagesEventFormFields
             ->max('sort_order');
 
         return is_numeric($max) ? (int) $max + 1 : 0;
-    }
-
-    /**
-     * @return array{0: string, 1: string}
-     */
-    public function fieldTypeOption(string $type): array
-    {
-        return match ($type) {
-            'text' => ['text', 'Short Text'],
-            'textarea' => ['textarea', 'Long Text'],
-            'select' => ['select', 'Dropdown'],
-            'radio' => ['radio', 'Single Choice'],
-            'checkbox' => ['checkbox', 'Checkbox / Multi-select'],
-            'number' => ['number', 'Number'],
-            'email' => ['email', 'Email'],
-            'phone' => ['phone', 'Phone'],
-            'date' => ['date', 'Date'],
-            default => [$type, ucfirst($type)],
-        };
     }
 
     protected function findScopedField(int $id): ?EventFormField
