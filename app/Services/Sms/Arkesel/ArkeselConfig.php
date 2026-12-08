@@ -217,4 +217,50 @@ final readonly class ArkeselConfig
 
         return null;
     }
+
+    /**
+     * Arkesel rejects callback URLs that are not reachable from the public internet. Loopback hosts
+     * (127.0.0.1, localhost, ::1), private ranges, and reserved local domains such as .test or .local
+     * are treated as non-public so callers can omit them instead of failing the send.
+     */
+    public static function isPublicCallbackUrl(?string $url): bool
+    {
+        $value = trim((string) $url);
+
+        if ($value === '') {
+            return false;
+        }
+
+        $parts = parse_url($value);
+
+        if (!is_array($parts)) {
+            return false;
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+
+        if (!in_array($scheme, ['http', 'https'], true)) {
+            return false;
+        }
+
+        $host = strtolower((string) ($parts['host'] ?? ''));
+
+        if ($host === '' || $host === 'localhost' || $host === '0.0.0.0' || str_ends_with($host, '.localhost')) {
+            return false;
+        }
+
+        $ip = trim($host, '[]');
+
+        if (filter_var($ip, FILTER_VALIDATE_IP) !== false) {
+            return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+        }
+
+        foreach (['.local', '.test', '.invalid', '.example', '.internal'] as $suffix) {
+            if (str_ends_with($host, $suffix)) {
+                return false;
+            }
+        }
+
+        return str_contains($host, '.');
+    }
 }

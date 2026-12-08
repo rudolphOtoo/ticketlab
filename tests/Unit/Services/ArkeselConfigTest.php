@@ -25,6 +25,35 @@ test('validateSenderId enforces strict 11-char alphanumeric rules without trunca
         ->toContain('alphanumeric');
 });
 
+test('isPublicCallbackUrl rejects loopback, private, and reserved-local hosts but accepts public https', function (): void {
+    expect(ArkeselConfig::isPublicCallbackUrl('https://ticketlab.app/api/sms/arkesel/callback'))
+        ->toBeTrue()
+        ->and(ArkeselConfig::isPublicCallbackUrl('http://sms.arkesel.com/callback'))
+        ->toBeTrue()
+        ->and(ArkeselConfig::isPublicCallbackUrl('http://127.0.0.1:8000/api/sms/arkesel/callback'))
+        ->toBeFalse()
+        ->and(ArkeselConfig::isPublicCallbackUrl('http://localhost/api/sms/arkesel/callback'))
+        ->toBeFalse()
+        ->and(ArkeselConfig::isPublicCallbackUrl('http://[::1]:8000/callback'))
+        ->toBeFalse()
+        ->and(ArkeselConfig::isPublicCallbackUrl('http://10.0.0.5/callback'))
+        ->toBeFalse()
+        ->and(ArkeselConfig::isPublicCallbackUrl('http://192.168.1.10/callback'))
+        ->toBeFalse()
+        ->and(ArkeselConfig::isPublicCallbackUrl('https://ticketlab.test/callback'))
+        ->toBeFalse()
+        ->and(ArkeselConfig::isPublicCallbackUrl('https://myhost.local/callback'))
+        ->toBeFalse()
+        ->and(ArkeselConfig::isPublicCallbackUrl('https://intranet/callback'))
+        ->toBeFalse()
+        ->and(ArkeselConfig::isPublicCallbackUrl('ftp://ticketlab.app/callback'))
+        ->toBeFalse()
+        ->and(ArkeselConfig::isPublicCallbackUrl(''))
+        ->toBeFalse()
+        ->and(ArkeselConfig::isPublicCallbackUrl(null))
+        ->toBeFalse();
+});
+
 test('computeSmsKeyFingerprint produces deterministic sha256 and invalidates on key or sender change', function (): void {
     $org = new Organization();
     $org->forceFill([

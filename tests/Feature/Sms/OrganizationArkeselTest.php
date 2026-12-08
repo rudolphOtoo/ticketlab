@@ -219,15 +219,14 @@ test('broadcast chunks and transactional ticket sms isolate org A vs org B crede
     new SendTicketSms($orderB->id)->handle(app(\App\Services\Sms\Contracts\SmsGatewayInterface::class));
     new SendTicketSms($orderA->id)->handle(app(\App\Services\Sms\Contracts\SmsGatewayInterface::class));
 
-    $expectedOrgACallback = route('public.sms.arkesel.callback.organization', ['organization' => 'org-alpha']);
-
     Http::assertSent(
         static fn(\Illuminate\Http\Client\Request $request): bool => (
             $request->url() === 'https://sms.arkesel.com/api/v2/sms/send'
             && $request->hasHeader('api-key', 'key-tenant-alpha')
             && $request['sender'] === 'AlphaSMS'
             && $request['recipients'] === ['233244111111']
-            && $request['callback_url'] === $expectedOrgACallback
+            // The org callback route resolves to a loopback host in tests, so it is omitted rather than rejected.
+            && !array_key_exists('callback_url', $request->data())
         ),
     );
 
@@ -246,7 +245,7 @@ test('broadcast chunks and transactional ticket sms isolate org A vs org B crede
             && $request->hasHeader('api-key', 'key-tenant-alpha')
             && $request['sender'] === 'AlphaSMS'
             && $request['recipients'] === ['233244333333']
-            && $request['callback_url'] === $expectedOrgACallback
+            && !array_key_exists('callback_url', $request->data())
         ),
     );
 });

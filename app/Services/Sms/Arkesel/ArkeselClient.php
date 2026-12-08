@@ -42,6 +42,24 @@ final class ArkeselClient
             return ArkeselSendResult::failed('No valid recipients to send to.', 422);
         }
 
+        $callback = trim($callbackUrl ?? $config->callbackUrl());
+
+        if ($callback !== '' && !ArkeselConfig::isPublicCallbackUrl($callback)) {
+            // Arkesel rejects loopback URLs. An explicit callback on production is a misconfiguration worth failing
+            // loudly; a generated one (or any local/testing environment) is omitted so the SMS still goes out.
+            if ($callbackUrl !== null && app()->isProduction()) {
+                return ArkeselSendResult::failed('The SMS callback URL must be a public http or https URL.', 422);
+            }
+
+            Log::info('Omitting a non-public Arkesel callback URL from the SMS payload.', [
+                'callback_url' => $callback,
+                'sender' => $config->senderId,
+                'dry_run' => $config->dryRun(),
+            ]);
+
+            $callback = '';
+        }
+
         if ($config->dryRun()) {
             $ids = [];
             foreach ($normalized as $recipient) {
@@ -65,7 +83,6 @@ final class ArkeselClient
             $payload['sandbox'] = true;
         }
 
-        $callback = $callbackUrl ?? $config->callbackUrl();
         if ($callback !== '') {
             $payload['callback_url'] = $callback;
         }
