@@ -50,6 +50,8 @@ class SendTicketSms implements ShouldQueue
         $sent = $sms->send($order->customer_phone, $message, [
             'order_id' => $order->id,
             'order_reference' => $order->reference,
+            'organization_id' => $order->organization_id,
+            'organization' => $order->organization,
         ]);
 
         if (!$sent) {

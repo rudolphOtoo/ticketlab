@@ -15,6 +15,7 @@ use App\Services\Payment\OrganizationPaystackManager;
 use App\Services\Payment\PaystackConfig;
 use App\Services\Payment\PaystackSubaccountResolver;
 use App\Services\Platform\OrganizationLifecycle;
+use App\Services\Sms\OrganizationSmsManager;
 use App\Support\MediaUrl;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
@@ -70,11 +71,23 @@ class EditOrganization extends Component
 
     public bool $paystackLocked = false;
 
+    public bool $smsUsesPlatform = true;
+
+    /** Ephemeral: typed only to add or rotate the Arkesel API key, then cleared from the component. */
+    public string $smsApiKey = '';
+
     public string $smsSenderId = '';
+
+    /** Ephemeral: typed only to add or rotate the Arkesel webhook secret, then cleared from the component. */
+    public string $smsWebhookSecret = '';
 
     public bool $smsLocked = false;
 
     public ?int $smsDailyLimit = null;
+
+    public ?string $smsVerificationStatus = null;
+
+    public ?string $smsVerificationError = null;
 
     /** Why the organisation is being suspended, archived or reactivated: required, and kept in the audit trail. */
     public string $statusReason = '';
@@ -101,8 +114,9 @@ class EditOrganization extends Component
         $this->paystackUsesPlatform = $organization->paystack_uses_platform;
         $this->paystackPublicKey = (string) $organization->paystack_public_key;
         $this->paystackLocked = $organization->paystack_locked;
-        $this->smsSenderId = (string) ($organization->sms_sender_id ?? $organization->effectiveSmsSenderId());
-        $this->smsLocked = (bool) $organization->sms_locked;
+        $this->smsUsesPlatform = $organization->sms_uses_platform;
+        $this->smsSenderId = $organization->sms_sender_id ?? '';
+        $this->smsLocked = $organization->sms_locked;
         $this->smsDailyLimit = $organization->sms_daily_limit !== null ? (int) $organization->sms_daily_limit : null;
     }
 
@@ -198,6 +212,124 @@ class EditOrganization extends Component
         $this->flashMessage = $organization->paystack_locked
             ? 'Paystack settings are locked for this organization.'
             : 'Paystack settings are unlocked for this organisation.';
+    }
+
+    public function saveSmsSettings(OrganizationSmsManager $manager): void
+    {
+        $actor = self::superAdmin();
+        $organization = $this->organization();
+        $this->smsVerificationStatus = null;
+        $this->smsVerificationError = null;
+
+        $this->validate([
+            'smsApiKey' => ['nullable', 'string', 'max:255'],
+            'smsSenderId' => ['nullable', 'string', 'max:11', 'regex:/^[A-Za-z0-9]*$/'],
+            'smsWebhookSecret' => ['nullable', 'string', 'max:255'],
+            'smsDailyLimit' => ['nullable', 'integer', 'min:1'],
+        ], [
+            'smsSenderId.max' => 'SMS sender ID must be 11 characters or fewer.',
+            'smsSenderId.regex' => 'SMS sender ID must be alphanumeric (letters and numbers only, max 11 characters).',
+        ]);
+
+        try {
+            $manager->updateConfig($organization, $actor, $this->smsUsesPlatform, [
+                'api_key' => $this->smsApiKey,
+                'sender_id' => $this->smsSenderId,
+                'webhook_secret' => $this->smsWebhookSecret,
+                'daily_limit' => $this->smsDailyLimit,
+                'update_daily_limit' => true,
+            ]);
+        } catch (ValidationException $exception) {
+            $this->smsApiKey = '';
+            $this->smsWebhookSecret = '';
+
+            foreach ($exception->errors() as $field => $messages) {
+                $this->addError($field, (string) ($messages[0] ?? 'These SMS settings could not be saved.'));
+            }
+
+            return;
+        }
+
+        $organization->refresh();
+        $this->smsApiKey = '';
+        $this->smsWebhookSecret = '';
+        $this->smsUsesPlatform = $organization->sms_uses_platform;
+        $this->smsSenderId = $organization->sms_sender_id ?? '';
+        $this->smsDailyLimit = $organization->sms_daily_limit !== null ? (int) $organization->sms_daily_limit : null;
+        $this->flashMessage = $organization->sms_uses_platform
+            ? 'SMS settings now use the platform Arkesel account.'
+            : "{$organization->name}'s custom Arkesel SMS settings were saved.";
+    }
+
+    public function verifySmsCredentials(OrganizationSmsManager $manager): void
+    {
+        $actor = self::superAdmin();
+        $organization = $this->organization();
+        $this->resetErrorBag(['smsApiKey', 'smsSenderId', 'smsWebhookSecret']);
+        $this->smsVerificationStatus = null;
+        $this->smsVerificationError = null;
+
+        try {
+            $result = $manager->verifyCredentials(
+                $organization,
+                $actor,
+                $this->smsApiKey,
+                $this->smsSenderId,
+                $this->smsWebhookSecret,
+            );
+        } catch (ValidationException $exception) {
+            $this->smsApiKey = '';
+            $this->smsWebhookSecret = '';
+
+            foreach ($exception->errors() as $field => $messages) {
+                $this->addError($field, (string) ($messages[0] ?? 'SMS credentials could not be verified.'));
+            }
+
+            return;
+        }
+
+        $this->smsApiKey = '';
+        $this->smsWebhookSecret = '';
+        $organization->refresh();
+        $this->smsUsesPlatform = $organization->sms_uses_platform;
+        $this->smsSenderId = $organization->sms_sender_id ?? '';
+
+        if (!$result['valid']) {
+            $this->smsVerificationError = $result['message'];
+            $this->addError('smsApiKey', $result['message']);
+
+            return;
+        }
+
+        $this->smsVerificationStatus = self::formatBalanceStatus($result);
+        $this->flashMessage = "Arkesel credentials verified for {$organization->name}.";
+    }
+
+    /**
+     * @param array{sms_balance: string|null, main_balance: string|null} $result
+     */
+    private static function formatBalanceStatus(array $result): string
+    {
+        $parts = array_filter([
+            filled($result['sms_balance']) ? "SMS balance: {$result['sms_balance']}" : null,
+            filled($result['main_balance']) ? "Main balance: {$result['main_balance']}" : null,
+        ]);
+
+        return $parts !== [] ? 'Verified · ' . implode(' · ', $parts) : 'Verified';
+    }
+
+    public function toggleSmsLock(OrganizationSmsManager $manager): void
+    {
+        $actor = self::superAdmin();
+        $organization = $this->organization();
+
+        $manager->setLocked($organization, $actor, !$organization->isSmsLocked());
+
+        $organization->refresh();
+        $this->smsLocked = $organization->isSmsLocked();
+        $this->flashMessage = $organization->isSmsLocked()
+            ? 'SMS settings are locked for this organization.'
+            : 'SMS settings are unlocked for this organization.';
     }
 
     public function removeLogo(): void
@@ -371,7 +503,7 @@ class EditOrganization extends Component
         PaystackConfig $paystack,
     ): View {
         $organization = $this->organization();
-        $organization->loadMissing('paystackLocker');
+        $organization->loadMissing(['paystackLocker', 'smsLocker']);
 
         return view('livewire.platform.edit-organization', [
             'deleteBlocker' => $lifecycle->deleteBlocker($organization),
