@@ -42,9 +42,12 @@
                     <tr data-organization="{{ $organization->slug }}">
                         <td class="px-4 py-3">
                             <a href="{{ route('platform.organizations.edit', $organization) }}" wire:navigate class="block font-semibold hover:underline">{{ $organization->name }}</a>
-                            @unless ($organization->isActive())
+                            @if ($organization->status === \App\Enums\OrganizationStatus::Pending)
+                                <x-ui.badge color="amber" pill size="sm">Pending review</x-ui.badge>
+                                <button type="button" wire:click="approve({{ $organization->id }})" class="ml-2 cursor-pointer text-[11px] font-semibold underline">Approve</button>
+                            @elseif (! $organization->isActive())
                                 <x-ui.badge :color="$organization->status === \App\Enums\OrganizationStatus::Suspended ? 'amber' : 'zinc'" pill size="sm">{{ $organization->status->label() }}</x-ui.badge>
-                            @endunless
+                            @endif
                             <a href="{{ url('/' . $organization->slug) }}" target="_blank" rel="noopener" class="font-mono text-[11px] text-[var(--text-secondary)] underline">/{{ $organization->slug }}</a>
                         </td>
                         <td class="px-4 py-3 text-right tabular-nums" data-events-count>{{ $organization->events_count }}</td>

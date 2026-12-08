@@ -11,6 +11,10 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', HomeController::class)->name('home');
 
+Route::get('organizations/register', \App\Livewire\Auth\RegisterOrganization::class)
+    ->name('organizations.register')
+    ->middleware('throttle:5,1');
+
 // Scannable QR renderer for the Marketing Studio. Rendering is CPU-bound, so it is staff-only and rate limited.
 Route::get('api/qr', QrCodeController::class)->middleware(['auth', 'throttle:300,1'])->name('api.qr');
 

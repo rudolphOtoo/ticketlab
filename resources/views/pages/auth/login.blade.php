@@ -96,10 +96,13 @@
             </div>
         </form>
 
-        <div class="text-xs text-center text-[var(--text-secondary)]">
+        <div class="flex flex-col items-center gap-1 text-xs text-center text-[var(--text-secondary)]">
             <span>{{ __('Host your own events?') }}</span>
-            <a href="{{ route('register') }}" class="font-medium text-[var(--text-primary)] underline underline-offset-4 hover:opacity-80" wire:navigate>
-                {{ __('Register your organization') }}
+            <a href="{{ route('organizations.register') }}" class="font-medium text-[var(--text-primary)] underline underline-offset-4 hover:opacity-80" wire:navigate>
+                {{ __('Register your organisation') }}
+            </a>
+            <a href="{{ route('register') }}" class="text-[var(--text-tertiary)] underline underline-offset-4 hover:opacity-80" wire:navigate>
+                {{ __('Create a buyer account') }}
             </a>
         </div>
     </div>

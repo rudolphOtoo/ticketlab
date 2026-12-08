@@ -225,6 +225,14 @@ class EventManager extends Component
             return false;
         }
 
+        $organization = \App\Models\Organization::query()->find($this->organizationId());
+
+        if ($organization !== null && $organization->status === \App\Enums\OrganizationStatus::Pending) {
+            $this->addError('status', 'Your organisation is pending review by the TicketLab team and cannot publish events yet.');
+
+            return true;
+        }
+
         $reason = app(PayoutReadiness::class)->blockingReason($event);
 
         if ($reason !== null) {
@@ -275,6 +283,14 @@ class EventManager extends Component
         $event = $this->events()->whereKey($eventId)->first();
 
         if ($event === null) {
+            return;
+        }
+
+        $organization = \App\Models\Organization::query()->find($this->organizationId());
+
+        if ($organization !== null && $organization->status === \App\Enums\OrganizationStatus::Pending && $event->status !== 'published') {
+            $this->flashMessage = 'Your organisation is pending review and cannot publish events yet.';
+
             return;
         }
 
