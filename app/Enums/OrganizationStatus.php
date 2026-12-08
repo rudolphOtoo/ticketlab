@@ -10,13 +10,20 @@ namespace App\Enums;
  */
 enum OrganizationStatus: string
 {
+    case Pending = 'pending';
     case Active = 'active';
     case Suspended = 'suspended';
     case Archived = 'archived';
 
+    public function isPending(): bool
+    {
+        return $this === self::Pending;
+    }
+
     public function label(): string
     {
         return match ($this) {
+            self::Pending => 'Pending',
             self::Active => 'Active',
             self::Suspended => 'Suspended',
             self::Archived => 'Archived',
@@ -27,6 +34,7 @@ enum OrganizationStatus: string
     public function signInRefusal(): string
     {
         return match ($this) {
+            self::Pending => '',
             self::Active => '',
             self::Suspended
                 => "Your organisation's TicketLab account is suspended, so you can't sign in. Please contact the TicketLab team.",

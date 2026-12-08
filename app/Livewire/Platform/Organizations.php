@@ -34,6 +34,29 @@ class Organizations extends Component
 
     public ?string $flashMessage = null;
 
+    /**
+     * Approve a self-registered organisation: mark it active so it can sell tickets.
+     */
+    public function approve(int $organizationId): void
+    {
+        self::superAdmin();
+
+        $organization = Organization::query()->whereKey($organizationId)->first();
+
+        if ($organization === null || $organization->status !== OrganizationStatus::Pending) {
+            $this->flashMessage = 'That organisation is not pending review.';
+
+            return;
+        }
+
+        $organization->forceFill([
+            'status' => OrganizationStatus::Active->value,
+            'status_changed_at' => now(),
+        ])->save();
+
+        $this->flashMessage = "{$organization->name} is now active.";
+    }
+
     public function mount(): void
     {
         self::superAdmin();

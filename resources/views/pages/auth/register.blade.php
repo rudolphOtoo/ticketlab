@@ -1,6 +1,6 @@
 <x-layouts::auth :title="__('Create your account')">
     <div class="flex flex-col gap-6">
-        <x-auth-header :title="__('Create your account')" :description="__('Keep your passes in one place. Churches and organisations are set up by the TicketLab team.')" />
+        <x-auth-header :title="__('Create your account')" :description="__('Keep your passes in one place. Buying tickets does not require an account.')" />
 
         <!-- Session Status -->
         <x-auth-session-status class="text-center" :status="session('status')" />
@@ -29,7 +29,7 @@
 
             <!-- Email Address -->
             <div class="flex flex-col gap-1.5">
-                <label for="email" class="text-xs font-medium text-[var(--text-secondary)]">{{ __('Admin Work Email') }}</label>
+                <label for="email" class="text-xs font-medium text-[var(--text-secondary)]">{{ __('Email') }}</label>
                 <input
                     id="email"
                     name="email"
@@ -37,7 +37,7 @@
                     value="{{ old('email') }}"
                     required
                     autocomplete="email"
-                    placeholder="admin@yourorg.com"
+                    placeholder="you@example.com"
                     class="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder-[var(--text-tertiary)] outline-hidden transition focus:border-[var(--border-focused)] focus:bg-[var(--bg-surface)] focus:ring-1 focus:ring-[var(--border-focused)]"
                 />
                 @error('email')
