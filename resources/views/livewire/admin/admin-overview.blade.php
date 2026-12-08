@@ -53,7 +53,7 @@
                 ['label' => 'Passes issued', 'value' => number_format($stats['sold'])],
                 ['label' => 'Capacity', 'value' => number_format($stats['capacity'])],
                 ['label' => 'Checked in', 'value' => number_format($stats['checked_in']) . ' · ' . $turnout . '%'],
-                ['label' => 'Paid revenue', 'value' => 'GHS ' . number_format($stats['revenue'], 2)],
+                ['label' => 'Total collected', 'value' => 'GHS ' . number_format($stats['revenue'], 2)],
             ] as $stat)
                 <div class="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-2xs">
                     <span class="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">{{ $stat['label'] }}</span>
@@ -77,7 +77,7 @@
                             <th class="px-4 py-3 font-semibold">{{ $zl }}</th>
                             <th class="px-4 py-3 text-right font-semibold">Passes</th>
                             <th class="px-4 py-3 text-right font-semibold">Checked in</th>
-                            <th class="px-4 py-3 text-right font-semibold">Paid revenue</th>
+                            <th class="px-4 py-3 text-right font-semibold">Total collected</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-[var(--border-hairline)] font-mono tabular-nums">
