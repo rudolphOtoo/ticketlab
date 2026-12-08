@@ -79,7 +79,8 @@ class RegisterOrganization extends Component
         $admin = null;
         $organization = null;
 
-        DB::transaction(function () use (&$admin, &$organization): void {
+        try {
+            DB::transaction(function () use (&$admin, &$organization): void {
             $admin = User::query()->create([
                 'name' => trim($this->adminName),
                 'email' => $this->adminEmail,
@@ -102,8 +103,17 @@ class RegisterOrganization extends Component
 
             $admin->assignMembership('admin', $organization->id);
         });
+        } catch (\Throwable $e) {
+            error_log('REGISTER_ORG_ERROR: ' . $e->getMessage() . ' | ' . $e->getTraceAsString());
+            throw $e;
+        }
 
-        event(new Registered($admin));
+        try {
+            event(new Registered($admin));
+        } catch (\Throwable $e) {
+            error_log('REGISTER_ORG_EVENT_ERROR: ' . $e->getMessage() . ' | ' . $e->getTraceAsString());
+            throw $e;
+        }
 
         // Do not log in until the email is verified.
         session()->flash('status', 'Check your email to verify your address. Your organisation is pending review by the TicketLab team before it can sell tickets.');
