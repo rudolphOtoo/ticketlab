@@ -136,7 +136,13 @@ final class BrevoApiTransport implements TransportInterface
      */
     private function address(Address $address): array
     {
-        return ['name' => $address->getName(), 'email' => $address->getAddress()];
+        $name = trim($address->getName());
+
+        if ($name === '') {
+            $name = $address->getAddress();
+        }
+
+        return ['name' => $name, 'email' => $address->getAddress()];
     }
 
     /**
@@ -146,10 +152,18 @@ final class BrevoApiTransport implements TransportInterface
      */
     private function addresses(array $addresses): array
     {
-        return array_values(array_map(static fn(Address $address): array => [
-            'name' => $address->getName(),
-            'email' => $address->getAddress(),
-        ], $addresses));
+        return array_values(array_map(static function (Address $address): array {
+            $name = trim($address->getName());
+
+            if ($name === '') {
+                $name = $address->getAddress();
+            }
+
+            return [
+                'name' => $name,
+                'email' => $address->getAddress(),
+            ];
+        }, $addresses));
     }
 
     /**
@@ -212,8 +226,8 @@ final class BrevoApiTransport implements TransportInterface
             'accept' => 'application/json',
         ])->timeout($this->timeout);
 
-        if ($this->forceIpv4 && extension_loaded('curl') && defined('CURLOPT_IPRESOLVE')) {
-            $request = $request->withOptions(['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]]);
+        if ($this->forceIpv4) {
+            $request = $request->withOptions(['force_ip_resolve' => 'v4']);
         }
 
         return $request;
