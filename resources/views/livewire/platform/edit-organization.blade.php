@@ -74,6 +74,34 @@
         <button type="submit" class="cursor-pointer rounded-xl bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-[var(--color-primary-fg)] hover:opacity-90">Save</button>
     </form>
 
+    <section class="{{ $sectionClass }}" data-sms-settings>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-bold">SMS broadcast (Arkesel)</h2>
+            <div class="flex flex-wrap items-center gap-2">
+                <x-ui.badge :color="$smsLocked ? 'zinc' : 'emerald'" pill size="sm">{{ $smsLocked ? 'Locked' : 'Editable' }}</x-ui.badge>
+            </div>
+        </div>
+        <p class="text-xs text-[var(--text-secondary)]">Uses the platform Arkesel API key by default. Set an approved sender ID per organization (max 11 chars). Superadmins can lock this.</p>
+        <form wire:submit="saveSmsSettings" class="grid gap-4 sm:grid-cols-2">
+            <div>
+                <label for="sms-sender-id" class="{{ $labelClass }}">Sender ID</label>
+                <input id="sms-sender-id" type="text" wire:model="smsSenderId" maxlength="11" class="{{ $inputClass }}" @disabled($smsLocked && !auth()->user()?->isSuperAdmin()) />
+                @error('smsSenderId') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
+            </div>
+            <div>
+                <label for="sms-daily-limit" class="{{ $labelClass }}">Daily SMS limit (optional)</label>
+                <input id="sms-daily-limit" type="number" min="1" wire:model="smsDailyLimit" class="{{ $inputClass }}" @disabled($smsLocked && !auth()->user()?->isSuperAdmin()) />
+                @error('smsDailyLimit') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
+            </div>
+            <div class="sm:col-span-2 flex flex-wrap gap-2">
+                <button type="submit" class="cursor-pointer rounded-xl bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-[var(--color-primary-fg)] hover:opacity-90" @disabled($smsLocked && !auth()->user()?->isSuperAdmin())>Save SMS settings</button>
+                @if (auth()->user()?->isSuperAdmin())
+                    <button type="button" wire:click="toggleSmsLock" class="cursor-pointer rounded-xl border border-[var(--border-hairline)] px-4 py-2 text-xs font-semibold">{{ $smsLocked ? 'Unlock SMS settings' : 'Lock SMS settings' }}</button>
+                @endif
+            </div>
+        </form>
+    </section>
+
     <section class="{{ $sectionClass }}" data-paystack-settings>
         <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-sm font-bold">Paystack gateway &amp; settlement</h2>

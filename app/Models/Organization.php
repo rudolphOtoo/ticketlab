@@ -32,6 +32,13 @@ use Illuminate\Support\Str;
  * @property CarbonImmutable|null $paystack_locked_at
  * @property int|null $paystack_locked_by
  * @property CarbonImmutable|null $paystack_verified_at
+ * @property bool $sms_uses_platform
+ * @property string|null $sms_sender_id
+ * @property string|null $sms_api_key
+ * @property bool $sms_locked
+ * @property CarbonImmutable|null $sms_locked_at
+ * @property int|null $sms_locked_by
+ * @property int|null $sms_daily_limit
  * @property OrganizationStatus $status
  * @property CarbonImmutable|null $status_changed_at
  * @property CarbonImmutable|null $created_at
@@ -97,6 +104,12 @@ class Organization extends Model
         'paystack_locked_at',
         'paystack_locked_by',
         'paystack_verified_at',
+        'sms_uses_platform',
+        'sms_sender_id',
+        'sms_locked',
+        'sms_locked_at',
+        'sms_locked_by',
+        'sms_daily_limit',
     ];
 
     /**
@@ -104,6 +117,7 @@ class Organization extends Model
      */
     protected $hidden = [
         'paystack_secret_key',
+        'sms_api_key',
     ];
 
     protected function casts(): array
@@ -117,6 +131,11 @@ class Organization extends Model
             'paystack_locked' => 'boolean',
             'paystack_locked_at' => 'datetime',
             'paystack_verified_at' => 'datetime',
+            'sms_uses_platform' => 'boolean',
+            'sms_api_key' => 'encrypted',
+            'sms_locked' => 'boolean',
+            'sms_locked_at' => 'datetime',
+            'sms_daily_limit' => 'integer',
         ];
     }
 
@@ -129,6 +148,8 @@ class Organization extends Model
         'status' => 'active',
         'paystack_uses_platform' => true,
         'paystack_locked' => false,
+        'sms_uses_platform' => true,
+        'sms_locked' => false,
     ];
 
     public function isActive(): bool
@@ -191,6 +212,48 @@ class Organization extends Model
         }
 
         return $prefix . str_repeat('•', Str::length($body) - 4) . Str::substr($body, -4);
+    }
+
+    public function isSmsLocked(): bool
+    {
+        return (bool) $this->sms_locked;
+    }
+
+    public function effectiveSmsSenderId(): string
+    {
+        $sender = is_string($this->sms_sender_id) ? trim($this->sms_sender_id) : '';
+
+        return $sender !== ''
+            ? $sender
+            : trim((string) config('sms.arkesel.sender_id', config('sms.sender_id', 'TicketLab')));
+    }
+
+    public function maskedSmsApiKey(): ?string
+    {
+        $key = trim((string) $this->sms_api_key);
+        if ($key === '') {
+            return null;
+        }
+
+        if (Str::length($key) <= 8) {
+            return str_repeat('•', 12);
+        }
+
+        return str_repeat('•', Str::length($key) - 4) . Str::substr($key, -4);
+    }
+
+    public function canManageSmsConfig(User $user): bool
+    {
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        return (
+            $user->organization_id === $this->id
+            && $user->subdivision_id === null
+            && in_array($user->role, User::ADMIN_ROLES, true)
+            && !$this->isSmsLocked()
+        );
     }
 
     /**

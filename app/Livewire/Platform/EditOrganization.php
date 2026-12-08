@@ -70,6 +70,12 @@ class EditOrganization extends Component
 
     public bool $paystackLocked = false;
 
+    public string $smsSenderId = '';
+
+    public bool $smsLocked = false;
+
+    public ?int $smsDailyLimit = null;
+
     /** Why the organisation is being suspended, archived or reactivated: required, and kept in the audit trail. */
     public string $statusReason = '';
 
@@ -95,6 +101,9 @@ class EditOrganization extends Component
         $this->paystackUsesPlatform = $organization->paystack_uses_platform;
         $this->paystackPublicKey = (string) $organization->paystack_public_key;
         $this->paystackLocked = $organization->paystack_locked;
+        $this->smsSenderId = (string) ($organization->sms_sender_id ?? $organization->effectiveSmsSenderId());
+        $this->smsLocked = (bool) $organization->sms_locked;
+        $this->smsDailyLimit = $organization->sms_daily_limit !== null ? (int) $organization->sms_daily_limit : null;
     }
 
     public function save(): void

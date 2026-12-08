@@ -105,7 +105,10 @@ Set in the super admin dashboard (`/platform`):
 | `CSP_MODE` | `off` (default), `report-only` or `enforce`: sends the Content-Security-Policy from `config/csp.php`, which already allows Cloudinary (`res.cloudinary.com` images, `api.cloudinary.com` uploads) and Paystack. Try `report-only` on a preview first |
 | `MAIL_*` | Brevo HTTP API for ticket emails, invitations, zone-choice requests, broadcasts and payout alerts (see [Email (Brevo)](#email-brevo)): `MAIL_MAILER=brevo`, `BREVO_API_KEY` (xkeysib-… API key, not an SMTP key), `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`, `MAIL_TIMEOUT` (default 8 s) |
 | `BREVO_DAILY_LIMIT` | Emails a day the provider allows (default 300, Brevo's free plan); each kind of email may use only its share |
-| `SMS_ENABLED`, `SMS_DRIVER`, `MNOTIFY_*` | Optional SMS passes |
+| `SMS_ENABLED`, `SMS_DRIVER`, `SMS_SENDER_ID` | SMS master toggle/driver/sender fallback |
+| `ARKESEL_API_KEY`, `ARKESEL_SENDER_ID`, `ARKESEL_BASE_URL` | Arkesel v2 SMS (`https://sms.arkesel.com/api/v2`); platform key, per-org sender ID in platform admin |
+| `ARKESEL_SANDBOX`, `ARKESEL_DRY_RUN`, `ARKESEL_DAILY_LIMIT` | Sandbox/dry-run safety (dry run defaults on outside production) and daily SMS cap |
+| `ARKESEL_CALLBACK_URL`, `ARKESEL_WEBHOOK_SECRET` | Optional signed delivery callback verification |
 
 `PAYSTACK_SPLIT_PAYMENTS` and `PAYSTACK_UNROUTED_ZONE_POLICY` are no longer read; remove them.
 
