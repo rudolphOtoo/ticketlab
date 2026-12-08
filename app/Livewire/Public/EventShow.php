@@ -725,7 +725,8 @@ class EventShow extends Component
      *
      * Answers are keyed by the field's `field_key` (the same key the buyer's input is bound to). Each payload also
      * carries the field's id and label, which is how an export tells two questions apart after a key collision.
-     * Renaming a question's key does not rewrite answers already stored under the old key.
+     * Renaming a question's key in the studio moves the answers already stored under the old key to the new one, but
+     * never replaces an answer the new key already holds.
      *
      * @param Collection<int, EventFormField> $formFields
      *

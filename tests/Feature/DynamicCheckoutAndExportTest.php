@@ -73,11 +73,11 @@ beforeEach(function (): void {
     ]);
 });
 
-function checkout_with(object $test, array $answers): \Livewire\Features\SupportTesting\Testable
+function checkout_with(object $test, array $answers, int $quantity = 1): \Livewire\Features\SupportTesting\Testable
 {
     $component = Livewire::test(EventShow::class, ['org_slug' => 'grace-hub', 'event_slug' => 'leaders-summit'])
         ->set('ticketTypeId', $test->ticket->id)
-        ->set('quantity', 1)
+        ->set('quantity', $quantity)
         ->set('customerName', 'Kofi Boateng')
         ->set('customerEmail', 'kofi@example.com')
         ->set('customerPhone', '0244998877')
@@ -246,6 +246,127 @@ test('renaming a question key carries its stored answers to the new key', functi
     [$row] = exported_rows($this, $this->event->id);
 
     expect($row['T-Shirt Size'])->toBe('Large');
+});
+
+test('renaming a question never overwrites an answer already stored under the new key', function (): void {
+    $checkout = checkout_with($this, ['t_shirt_size' => 'Large', 'dietary' => 'Vegan'])->assertHasNoErrors();
+    $attendee = paid_attendee($checkout);
+    $order = Order::query()->where('reference', $checkout->get('orderReference'))->firstOrFail();
+
+    // Something was already recorded under `tee_size`, the key this question is about to take over.
+    $earlier = ['id' => 999, 'key' => 'tee_size', 'label' => 'T-Shirt Size', 'type' => 'select', 'value' => 'Small'];
+    $metadata = $order->metadata;
+    $metadata['custom_fields']['tee_size'] = $earlier;
+    $metadata['form_responses']['tee_size'] = 'Small';
+    $metadata['attendee_custom_fields'][0]['tee_size'] = $earlier;
+    $order->update(['metadata' => $metadata]);
+    $attendee->update(['custom_fields' => [...$attendee->custom_fields, 'tee_size' => $earlier]]);
+
+    $field = EventFormField::query()
+        ->where('event_id', $this->event->id)
+        ->where('field_key', 't_shirt_size')
+        ->firstOrFail();
+
+    Livewire::actingAs($this->admin)
+        ->test(EventCustomizer::class, ['eventId' => $this->event->id])
+        ->call('editField', $field->id)
+        ->set('field_key', 'tee_size')
+        ->call('saveField')
+        ->assertHasNoErrors();
+
+    $order->refresh();
+
+    expect($order->metadata['custom_fields']['tee_size']['value'])
+        ->toBe('Small')
+        ->and($order->metadata['custom_fields']['t_shirt_size']['value'])
+        ->toBe('Large')
+        ->and($order->metadata['form_responses']['tee_size'])
+        ->toBe('Small')
+        ->and($order->metadata['form_responses']['t_shirt_size'])
+        ->toBe('Large')
+        ->and($order->metadata['attendee_custom_fields'][0]['tee_size']['value'])
+        ->toBe('Small')
+        ->and($order->metadata['attendee_custom_fields'][0]['t_shirt_size']['value'])
+        ->toBe('Large')
+        ->and($order->metadata['custom_fields'])
+        ->toHaveKey('dietary');
+
+    // The question's own answer survived under each key instead of one replacing the other.
+    expect($attendee->fresh()->answerFor('tee_size'))
+        ->toBe('Small')
+        ->and($attendee->fresh()->answerFor('t_shirt_size'))
+        ->toBe('Large');
+});
+
+test('renaming a per-ticket question keeps each pass its own answer', function (): void {
+    $field = EventFormField::create([
+        'organization_id' => $this->org->id,
+        'event_id' => $this->event->id,
+        'field_key' => 'tie_color',
+        'label' => 'Tie Colour',
+        'input_type' => 'select',
+        'scope' => 'attendee',
+        'options' => ['Black', 'White'],
+        'sort_order' => 6,
+    ]);
+
+    $checkout = checkout_with(
+        $this,
+        [
+            't_shirt_size' => 'Large',
+            'tie_color__per_attendee.0' => 'Black',
+            'tie_color__per_attendee.1' => 'White',
+        ],
+        quantity: 2,
+    )->assertHasNoErrors();
+
+    $order = Order::query()->where('reference', $checkout->get('orderReference'))->firstOrFail();
+
+    app(OrderFulfillmentService::class)->fulfill($order, [
+        'reference' => $order->reference,
+        'status' => 'success',
+        'amount' => $order->gross_pesewas,
+        'currency' => 'GHS',
+        'channel' => 'mobile_money',
+        ...paystack_routing($order),
+    ]);
+
+    $passes = $order->attendees()->orderBy('id')->get();
+
+    expect($passes)
+        ->toHaveCount(2)
+        ->and($passes[0]->answerFor('tie_color'))
+        ->toBe('Black')
+        ->and($passes[1]->answerFor('tie_color'))
+        ->toBe('White');
+
+    Livewire::actingAs($this->admin)
+        ->test(EventCustomizer::class, ['eventId' => $this->event->id])
+        ->call('editField', $field->id)
+        ->set('field_key', 'neckwear')
+        ->call('saveField')
+        ->assertHasNoErrors();
+
+    $order->refresh();
+
+    expect($order->metadata['attendee_custom_fields'][0]['neckwear']['value'])
+        ->toBe('Black')
+        ->and($order->metadata['attendee_custom_fields'][1]['neckwear']['value'])
+        ->toBe('White')
+        ->and($order->metadata['attendee_custom_fields'][0])
+        ->not->toHaveKey('tie_color')->and($order->metadata['attendee_custom_fields'][1])
+        ->not->toHaveKey('tie_color');
+
+    $passes = $order->attendees()->orderBy('id')->get();
+
+    expect($passes[0]->fresh()->answerFor('neckwear'))
+        ->toBe('Black')
+        ->and($passes[1]->fresh()->answerFor('neckwear'))
+        ->toBe('White')
+        ->and($passes[0]->fresh()->answerFor('tie_color'))
+        ->toBeNull()
+        ->and($passes[1]->fresh()->answerFor('tie_color'))
+        ->toBeNull();
 });
 
 test('the attendee csv unrolls each question into its own column with the plain answer', function (): void {
