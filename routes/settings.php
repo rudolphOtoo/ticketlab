@@ -20,7 +20,3 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('security.edit');
 });
 
-Route::get('.well-known/passkey-endpoints', static fn() => response()->json([
-    'enroll' => route('security.edit'),
-    'manage' => route('security.edit'),
-]))->name('well-known.passkeys');
