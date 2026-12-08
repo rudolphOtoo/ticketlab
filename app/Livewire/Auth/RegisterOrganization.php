@@ -8,7 +8,6 @@ use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Contracts\View\View;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -79,8 +78,7 @@ class RegisterOrganization extends Component
         $admin = null;
         $organization = null;
 
-        try {
-            DB::transaction(function () use (&$admin, &$organization): void {
+        DB::transaction(function () use (&$admin, &$organization): void {
             $admin = User::query()->create([
                 'name' => trim($this->adminName),
                 'email' => $this->adminEmail,
@@ -103,21 +101,8 @@ class RegisterOrganization extends Component
 
             $admin->assignMembership('admin', $organization->id);
         });
-        } catch (\Throwable $e) {
-            session()->flash('status', 'ERROR: ' . $e->getMessage());
-            $this->redirect(route('login'), navigate: true);
 
-            return;
-        }
-
-        try {
-            event(new Registered($admin));
-        } catch (\Throwable $e) {
-            session()->flash('status', 'EVENT ERROR: ' . $e->getMessage());
-            $this->redirect(route('login'), navigate: true);
-
-            return;
-        }
+        event(new Registered($admin));
 
         // Do not log in until the email is verified.
         session()->flash('status', 'Check your email to verify your address. Your organisation is pending review by the TicketLab team before it can sell tickets.');
