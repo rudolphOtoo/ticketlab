@@ -109,12 +109,28 @@ class Attendee extends Model
     /**
      * The buyer's answer to one registration question, or null when it was left unanswered.
      *
-     * Online checkout stores answers labelled ({key: {label, value}}); older and manually created passes store
-     * the bare value ({key: value}). Both shapes are read here so callers never see the wrapper.
+     * Answers are stored by stable field id (preferred), and also keyed by field_key for legacy reads.
+     * Stored values may be wrapped ({id,key,label,type,value}) or bare (legacy/manual).
      */
-    public function answerFor(string $fieldKey): mixed
+    public function answerFor(string|int $fieldKeyOrId): mixed
     {
-        $answer = is_array($this->custom_fields) ? $this->custom_fields[$fieldKey] ?? null : null;
+        $custom = is_array($this->custom_fields) ? $this->custom_fields : [];
+
+        $lookupKey = (string) $fieldKeyOrId;
+        $answer = $custom[$lookupKey] ?? null;
+
+        if ($answer === null && is_string($fieldKeyOrId)) {
+            $needle = mb_strtolower($fieldKeyOrId);
+            foreach ($custom as $key => $value) {
+                $metaKey = is_array($value) && is_string($value['key'] ?? null)
+                    ? mb_strtolower((string) $value['key'])
+                    : null;
+                if ($metaKey === $needle || mb_strtolower((string) $key) === $needle) {
+                    $answer = $value;
+                    break;
+                }
+            }
+        }
 
         return is_array($answer) && array_key_exists('value', $answer) ? $answer['value'] : $answer;
     }
