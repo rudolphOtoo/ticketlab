@@ -352,25 +352,6 @@ trait ManagesEventFormFields
         return is_numeric($max) ? (int) $max + 1 : 0;
     }
 
-    /**
-     * @return array{0: string, 1: string}
-     */
-    public function fieldTypeOption(string $type): array
-    {
-        return match ($type) {
-            'text' => ['text', 'Short Text'],
-            'textarea' => ['textarea', 'Long Text'],
-            'select' => ['select', 'Dropdown'],
-            'radio' => ['radio', 'Single Choice'],
-            'checkbox' => ['checkbox', 'Checkbox / Multi-select'],
-            'number' => ['number', 'Number'],
-            'email' => ['email', 'Email'],
-            'phone' => ['phone', 'Phone'],
-            'date' => ['date', 'Date'],
-            default => [$type, ucfirst($type)],
-        };
-    }
-
     protected function findScopedField(int $id): ?EventFormField
     {
         if ($this->organizationId === null) {

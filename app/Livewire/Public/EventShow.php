@@ -859,12 +859,8 @@ class EventShow extends Component
             return '';
         }
 
-        if (in_array($field->field_type, ['select', 'radio'], true) && $options !== []) {
-            $allowed = array_fill_keys(array_map(static fn(string $o): string => mb_strtolower($o), $options), true);
-
-            return isset($allowed[mb_strtolower($text)]) ? $text : $text;
-        }
-
+        // Select/radio answers are stored as typed even when the option list has since changed, so editing a
+        // question never drops answers that were already submitted against it.
         return match ($field->field_type) {
             'number' => is_numeric($text) ? $text + 0 : $text,
             'email' => mb_strtolower($text),
