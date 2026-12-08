@@ -37,10 +37,21 @@ $app = Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'subdivision.access' => EnsureSubdivisionAccess::class,
             'super_admin' => EnsureSuperAdmin::class,
+            'password.changed' => \App\Http\Middleware\EnsurePasswordChanged::class,
         ]);
+        $middleware->web(append: [\App\Http\Middleware\EnsurePasswordChanged::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(fn(Request $request) => $request->is('api/*') || $request->expectsJson());
+        $exceptions->render(function (\Illuminate\Http\Exceptions\ThrottleRequestsException $exception, Request $request) {
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return response()->json([
+                    'message' => 'Too many requests. Please wait a moment and try again.',
+                ], 429);
+            }
+
+            return null;
+        });
     })
     ->create();
 

@@ -55,7 +55,8 @@ function onboarding_form(User $actor)
             ['name' => 'Cape Coast', 'subaccount' => ''],
         ])
         ->set('adminName', 'Connexional Admin')
-        ->set('adminEmail', 'admin@ghamsu.example.test');
+        ->set('adminEmail', 'admin@ghamsu.example.test')
+        ->set('sendEmailInvite', true);
 }
 
 test('a super admin onboards an organisation with zones, verified subaccounts and an invited admin', function () {

@@ -143,6 +143,22 @@
                 <input id="admin-email" type="email" wire:model="adminEmail" class="{{ $inputClass }}" />
                 @error('adminEmail') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
             </div>
+            <div class="sm:col-span-2">
+                <label for="admin-phone" class="{{ $labelClass }}">Admin phone (needed for SMS invitation)</label>
+                <input id="admin-phone" type="tel" wire:model="adminPhone" placeholder="+233 …" class="{{ $inputClass }}" />
+                @error('adminPhone') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
+            </div>
+        </div>
+        <div class="mt-3 space-y-2">
+            <label class="flex items-center gap-2 text-xs font-medium">
+                <input type="checkbox" wire:model="sendEmailInvite" class="size-4 rounded border-[var(--border-hairline)]" />
+                Send invitation by email (one-time password link)
+            </label>
+            <label class="flex items-center gap-2 text-xs font-medium">
+                <input type="checkbox" wire:model="sendSmsInvite" class="size-4 rounded border-[var(--border-hairline)]" />
+                Send invitation by SMS (temporary password)
+            </label>
+            <p class="text-[11px] text-[var(--text-tertiary)]">If neither is chosen, a temporary password is created and shown to you once. The admin must change it on first login.</p>
         </div>
     </section>
 

@@ -12,6 +12,8 @@ use App\Models\Subdivision;
 use App\Models\User;
 use App\Notifications\OrganizationAdminInvitation;
 use App\Services\Media\CloudinaryClient;
+use App\Services\Sms\Arkesel\ArkeselClient;
+use App\Services\Sms\Arkesel\ArkeselConfig;
 use App\Services\Media\CloudinaryImage;
 use App\Services\Payment\PaystackConfig;
 use App\Services\Payment\PaystackSubaccountResolver;
@@ -68,6 +70,12 @@ class OnboardOrganization extends Component
     public string $adminName = '';
 
     public string $adminEmail = '';
+
+    public string $adminPhone = '';
+
+    public bool $sendEmailInvite = false;
+
+    public bool $sendSmsInvite = false;
 
     public bool $paystackUsesPlatform = true;
 
@@ -128,8 +136,9 @@ class OnboardOrganization extends Component
         }
 
         $admin = null;
-        $organization = DB::transaction(function () use ($actor, &$admin): Organization {
-            return $this->persist($actor, $admin);
+        $temporaryPassword = null;
+        $organization = DB::transaction(function () use ($actor, &$admin, &$temporaryPassword): Organization {
+            return $this->persist($actor, $admin, $temporaryPassword);
         });
 
         $this->paystackSecretKey = '';
@@ -137,12 +146,37 @@ class OnboardOrganization extends Component
         $this->moveLogoIntoOrganization($organization);
 
         // Sent after commit, so the link never points at an account that was rolled back.
-        $admin?->notify(new OrganizationAdminInvitation($organization));
+        if ($this->sendEmailInvite && $admin !== null) {
+            $admin->notify(new OrganizationAdminInvitation($organization));
+        }
 
-        session()->flash(
-            'platform_status',
-            "{$organization->name} is set up. An invitation was emailed to {$this->adminEmail}.",
-        );
+        if ($this->sendSmsInvite && $admin !== null && $this->adminPhone !== '') {
+            $this->sendSmsInvitation($organization, $admin, $temporaryPassword);
+        }
+
+        if ($temporaryPassword !== null) {
+            session()->flash(
+                'platform_status',
+                "{$organization->name} is set up. Admin login: {$this->adminEmail} / {$temporaryPassword} (must change on first login).",
+            );
+        } elseif ($this->sendEmailInvite || $this->sendSmsInvite) {
+            $channels = [];
+            if ($this->sendEmailInvite) {
+                $channels[] = 'email';
+            }
+            if ($this->sendSmsInvite) {
+                $channels[] = 'SMS';
+            }
+            session()->flash(
+                'platform_status',
+                "{$organization->name} is set up. An invitation was sent by " . implode(' and ', $channels) . " to {$this->adminEmail}.",
+            );
+        } else {
+            session()->flash(
+                'platform_status',
+                "{$organization->name} is set up.",
+            );
+        }
         $this->redirectRoute('platform.organizations', navigate: true);
     }
 
@@ -190,6 +224,13 @@ class OnboardOrganization extends Component
                 'zones.*.subaccount' => ['nullable', 'string', 'max:64', 'regex:/^ACCT_[a-z0-9]+$/i', 'distinct'],
                 'adminName' => ['required', 'string', 'max:255'],
                 'adminEmail' => ['required', 'email', 'max:255', Rule::unique(User::class, 'email')],
+                'adminPhone' => [
+                    Rule::requiredIf(fn (): bool => $this->sendSmsInvite),
+                    'nullable',
+                    'string',
+                    'max:30',
+                    'regex:/^\+?[0-9 ()-]{7,20}$/',
+                ],
                 'paystackSecretKey' => ['nullable', 'string', 'max:255'],
                 'paystackPublicKey' => ['nullable', 'string', 'max:255'],
             ],
@@ -232,11 +273,12 @@ class OnboardOrganization extends Component
     }
 
     /**
-     * Creates the organisation, its zones, its uninvited admin and the audit entry. Runs inside one transaction.
+     * Creates the organisation, its zones, its admin and the audit entry. Runs inside one transaction.
      *
      * @param-out User $admin
+     * @param-out string|null $temporaryPassword
      */
-    private function persist(User $actor, ?User &$admin): Organization
+    private function persist(User $actor, ?User &$admin, ?string &$temporaryPassword): Organization
     {
         $ownPaystack = !$this->paystackUsesPlatform;
 
@@ -287,12 +329,24 @@ class OnboardOrganization extends Component
             }
         }
 
-        // No password: the invitation link sets one. Privileges only ever via assignMembership().
-        $admin = User::query()->create([
-            'name' => trim($this->adminName),
-            'email' => $this->adminEmail,
-            'password' => null,
-        ]);
+        $sendsInvitation = $this->sendEmailInvite || $this->sendSmsInvite;
+
+        if ($sendsInvitation) {
+            // No password: the invitation sets one. Privileges only ever via assignMembership().
+            $admin = User::query()->create([
+                'name' => trim($this->adminName),
+                'email' => $this->adminEmail,
+                'password' => null,
+            ]);
+        } else {
+            $temporaryPassword = Str::password(12);
+            $admin = User::query()->create([
+                'name' => trim($this->adminName),
+                'email' => $this->adminEmail,
+                'password' => $temporaryPassword,
+                'must_change_password' => true,
+            ]);
+        }
         $admin->assignMembership('admin', $organization->id);
 
         AuditLog::query()->create([
@@ -337,6 +391,30 @@ class OnboardOrganization extends Component
                 'organization_id' => $organization->id,
                 'public_id' => $image->publicId,
                 'error' => $exception->getMessage(),
+            ]);
+        }
+    }
+
+    private function sendSmsInvitation(Organization $organization, User $admin, ?string $temporaryPassword): void
+    {
+        $config = ArkeselConfig::forOrganization(null);
+        $client = app(ArkeselClient::class);
+
+        $loginUrl = route('login');
+        $message = "You are the admin for {$organization->name} on TicketLab. ";
+        if ($temporaryPassword !== null) {
+            $message .= "Login: {$this->adminEmail} / {$temporaryPassword}. Change your password on first login. ";
+        } else {
+            $message .= "Set your password: " . OrganizationAdminInvitation::acceptUrl($admin) . ' ';
+        }
+        $message .= "Login: {$loginUrl}";
+
+        $result = $client->send($config, $message, [$this->adminPhone]);
+
+        if (!$result->ok) {
+            Log::warning('Onboarding SMS invitation failed.', [
+                'organization_id' => $organization->id,
+                'error' => $result->message,
             ]);
         }
     }
