@@ -406,6 +406,7 @@ test('organization admin settings UI saves, masks, verifies, preserves blanks, a
     $component = Livewire::actingAs($admin)
         ->test(BroadcastHub::class)
         ->assertSee('SMS Provider & Sender ID')
+        ->call('toggleSmsSettings')
         ->assertSee('TicketLab Platform SMS')
         ->assertSee('Organization Arkesel Account')
         ->set('smsUsesPlatform', false)
@@ -435,11 +436,12 @@ test('organization admin settings UI saves, masks, verifies, preserves blanks, a
             'smsWebhookSecret',
         ))->toBe('');
 
-    // Verify with blank key input uses existing encrypted key
+    // Verify with blank key input uses existing encrypted key; success folds the card away.
     $component
         ->call('verifySmsCredentials')
         ->assertHasNoErrors()
-        ->assertSee('Verified · SMS balance: 320 · Main balance: GHS 15.00');
+        ->assertSet('smsVerificationStatus', 'Verified · SMS balance: 320 · Main balance: GHS 15.00')
+        ->assertSet('smsSettingsExpanded', false);
 
     // Saving webhook secret or sender change with blank API key preserves existing API key, and invalidates verification when sender changes
     $component->set('smsSenderId', 'Perez2')->call('saveSmsSettings')->assertHasNoErrors();

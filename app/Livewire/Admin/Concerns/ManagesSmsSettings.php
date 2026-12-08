@@ -173,5 +173,11 @@ trait ManagesSmsSettings
             ? 'Verified · ' . implode(' · ', $balanceParts)
             : 'Verified';
         $this->smsFlashMessage = 'Arkesel credentials verified and saved.';
+        $this->afterSmsSettingsVerified();
     }
+
+    /**
+     * Hook for hosts that own a disclosure state; verification success is a safe moment to fold it away.
+     */
+    protected function afterSmsSettingsVerified(): void {}
 }

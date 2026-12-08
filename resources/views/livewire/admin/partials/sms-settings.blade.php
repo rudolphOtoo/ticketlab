@@ -1,14 +1,5 @@
 {{-- Shared Arkesel SMS provider form body. Expects $organization, $canManageSms, $inputClass, and the ManagesSmsSettings props. --}}
 <div class="space-y-4" data-sms-settings>
-    @if ($organization->isSmsLocked())
-        <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200" data-sms-locked>
-            SMS settings for this organization are locked by the platform administrator.
-            @if ($organization->sms_locked_at)
-                <span class="block text-[11px] opacity-80">Locked {{ $organization->sms_locked_at->diffForHumans() }}@if ($organization->smsLocker) by {{ $organization->smsLocker->name }}@endif.</span>
-            @endif
-        </div>
-    @endif
-
     @if ($smsFlashMessage)
         <div class="flex items-center justify-between rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-300">
             <span>{{ $smsFlashMessage }}</span>
@@ -30,7 +21,7 @@
     @endif
 
     @unless ($canManageSms)
-        <p class="text-[11px] text-[var(--text-secondary)]">Read-only: only the platform administrator can change these settings while they are locked.</p>
+        <p class="text-[11px] text-[var(--text-secondary)]">Only the platform administrator can change these settings while they are locked.</p>
     @endunless
 
     <fieldset class="grid gap-2 sm:grid-cols-2" @disabled(!$canManageSms)>
