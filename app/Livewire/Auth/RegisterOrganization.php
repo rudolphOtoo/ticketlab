@@ -104,15 +104,19 @@ class RegisterOrganization extends Component
             $admin->assignMembership('admin', $organization->id);
         });
         } catch (\Throwable $e) {
-            error_log('REGISTER_ORG_ERROR: ' . $e->getMessage() . ' | ' . $e->getTraceAsString());
-            throw $e;
+            session()->flash('status', 'ERROR: ' . $e->getMessage());
+            $this->redirect(route('login'), navigate: true);
+
+            return;
         }
 
         try {
             event(new Registered($admin));
         } catch (\Throwable $e) {
-            error_log('REGISTER_ORG_EVENT_ERROR: ' . $e->getMessage() . ' | ' . $e->getTraceAsString());
-            throw $e;
+            session()->flash('status', 'EVENT ERROR: ' . $e->getMessage());
+            $this->redirect(route('login'), navigate: true);
+
+            return;
         }
 
         // Do not log in until the email is verified.
