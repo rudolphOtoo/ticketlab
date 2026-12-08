@@ -54,10 +54,13 @@ it('is idempotent: a repeat STOP does not move sms_opted_out_at', function (): v
 
     $first = $attendee->fresh()->sms_opted_out_at;
 
-    $this->postJson('/api/sms/arkesel/callback', [
-        'from' => '0244123456',
-        'message' => 'STOP',
-    ])->assertOk()->assertJson(['opted_out' => 1]);
+    $this
+        ->postJson('/api/sms/arkesel/callback', [
+            'from' => '0244123456',
+            'message' => 'STOP',
+        ])
+        ->assertOk()
+        ->assertJson(['opted_out' => 1]);
 
     expect($attendee->fresh()->sms_opted_out_at->equalTo($first))->toBeTrue();
 });
