@@ -70,3 +70,35 @@ it('marks server errors as retryable', function (): void {
 
     expect($result->successful)->toBeFalse()->and($result->retryable)->toBeTrue();
 });
+
+it('verifies Arkesel credentials against balance-details and distinguishes invalid vs unreachable', function (): void {
+    Http::fake([
+        'https://sms.arkesel.com/api/v2/clients/balance-details' => Http::sequence()
+            ->push(['status' => 'success', 'data' => ['sms_balance' => 250, 'main_balance' => 'GHS 10.00']], 200)
+            ->push(['status' => 'error', 'message' => 'Unauthorized'], 401)
+            ->push(['status' => 'error'], 503),
+    ]);
+
+    $client = new ArkeselClient();
+
+    $ok = $client->verifyCredentials('valid-key');
+    $invalid = $client->verifyCredentials('bad-key');
+    $unreachable = $client->verifyCredentials('server-down-key');
+
+    expect($ok['valid'])
+        ->toBeTrue()
+        ->and($ok['status'])
+        ->toBe('valid')
+        ->and($ok['sms_balance'])
+        ->toBe('250')
+        ->and($ok['main_balance'])
+        ->toBe('GHS 10.00')
+        ->and($invalid['valid'])
+        ->toBeFalse()
+        ->and($invalid['status'])
+        ->toBe('invalid')
+        ->and($unreachable['valid'])
+        ->toBeFalse()
+        ->and($unreachable['status'])
+        ->toBe('unreachable');
+});

@@ -92,10 +92,19 @@ class BroadcastHub extends Component
             ]);
         }
 
-        if ($this->wantsSms() && $smsCount === 0) {
-            throw ValidationException::withMessages([
-                'smsBody' => 'No ticket holders with a valid Ghana mobile number match this audience.',
-            ]);
+        if ($this->wantsSms()) {
+            if ($smsCount === 0) {
+                throw ValidationException::withMessages([
+                    'smsBody' => 'No ticket holders with a valid Ghana mobile number match this audience.',
+                ]);
+            }
+
+            $smsConfig = ArkeselConfig::forOrganization($actor->organization);
+            if ($smsConfig->configurationError !== null || !$smsConfig->isPlatform && !$smsConfig->isConfigured()) {
+                throw ValidationException::withMessages([
+                    'smsBody' => $smsConfig->configurationError ?? 'Custom Arkesel SMS credentials are incomplete.',
+                ]);
+            }
         }
 
         RateLimiter::hit($limiterKey, 3600);
@@ -152,7 +161,13 @@ class BroadcastHub extends Component
             ]);
         }
 
-        $config = ArkeselConfig::resolve($actor->organization);
+        $config = ArkeselConfig::forOrganization($actor->organization);
+        if ($config->configurationError !== null || !$config->isPlatform && !$config->isConfigured()) {
+            throw ValidationException::withMessages([
+                'testPhone' => $config->configurationError ?? 'Custom Arkesel SMS credentials are incomplete.',
+            ]);
+        }
+
         $message = MessageTemplate::render($this->smsBody, $this->smsPreviewValues($actor, $event));
         $result = $client->send($config, $message, [$phone]);
 
@@ -172,7 +187,9 @@ class BroadcastHub extends Component
             'subject_id' => $event !== null ? $event->id : 0,
             'details' => [
                 'phone_masked' => substr($phone, 0, 5) . '****' . substr($phone, -2),
-                'sender_id' => $actor->organization?->effectiveSmsSenderId(),
+                'sender_id' => $config->senderId !== ''
+                    ? $config->senderId
+                    : $actor->organization?->effectiveSmsSenderId(),
             ],
         ]);
 
@@ -522,7 +539,7 @@ class BroadcastHub extends Component
         $preview = $event === null
             ? ['email' => collect(), 'sms' => collect(), 'smsSkipped' => 0, 'invalidPhones' => 0, 'all' => collect()]
             : $this->targetRecipients($actor, $event);
-        $smsConfig = ArkeselConfig::resolve($actor->organization);
+        $smsConfig = ArkeselConfig::forOrganization($actor->organization);
         $smsSummary = SmsSegmenter::summarize($this->smsBody);
         $smsPreviewValues = $this->smsPreviewValues($actor, $event);
         $smsPreviewMessage = MessageTemplate::render($this->smsBody, $smsPreviewValues);
@@ -551,8 +568,12 @@ class BroadcastHub extends Component
             'smsPreviewMessage' => $smsPreviewMessage,
             'smsPreviewValues' => $smsPreviewValues,
             'smsRenderedSummary' => $smsRenderedSummary,
-            'senderId' => $smsConfig->senderId,
+            'senderId' => $smsConfig->senderId !== '' ? $smsConfig->senderId : '—',
             'smsConfigured' => $smsConfig->isConfigured(),
+            'smsIsPlatform' => $smsConfig->isPlatform,
+            'smsIsVerified' => $smsConfig->isVerified,
+            'smsConfigError' => $smsConfig->configurationError,
+            'canManageSms' => $actor->organization?->canManageSmsConfig($actor) ?? false,
             'ticketTypes' => $ticketTypes,
             'zones' => $zones,
             'isZoneBound' => $actor->subdivision_id !== null,

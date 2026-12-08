@@ -6,6 +6,8 @@ namespace App\Http\Controllers\Sms;
 
 use App\Http\Controllers\Controller;
 use App\Models\BroadcastDelivery;
+use App\Models\Organization;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -15,36 +17,60 @@ class ArkeselWebhookController extends Controller
 {
     public function handle(Request $request): JsonResponse
     {
-        $secret = trim((string) config('sms.arkesel.webhook_secret', ''));
+        return $this->process($request);
+    }
+
+    /**
+     * An org-scoped delivery callback URL. Verifies signatures against that organization's
+     * sms_webhook_secret (or the platform ARKESEL_WEBHOOK_SECRET when sms_uses_platform is true)
+     * and scopes broadcast_deliveries lookups to that organization.
+     */
+    public function handleForOrganization(Request $request, Organization $organization): JsonResponse
+    {
+        return $this->process($request, $organization);
+    }
+
+    private function process(Request $request, ?Organization $organization = null): JsonResponse
+    {
+        $secret = $organization !== null
+            ? $organization->effectiveSmsWebhookSecret()
+            : trim((string) config('sms.arkesel.webhook_secret', ''));
         $timestamp = (string) $request->header('X-Arkesel-Webhook-Timestamp', '');
         $signatureHeader = (string) $request->header('X-Arkesel-Webhook-Signature', '');
         $webhookId = (string) $request->header('X-Arkesel-Webhook-Id', '');
 
         if ($secret === '') {
-            if (app()->environment('local', 'testing')) {
-                // Local/test convenience when no webhook secret is configured.
-            } else {
-                Log::warning('Rejected Arkesel webhook: webhook secret is not configured.');
+            if ($signatureHeader !== '' || !app()->environment('local', 'testing')) {
+                Log::warning('Rejected Arkesel webhook: webhook secret is not configured.', [
+                    'organization_id' => $organization?->id,
+                ]);
 
                 return response()->json(['status' => 'error', 'message' => 'Webhook not configured.'], 503);
             }
         } else {
-            /** @var array<string, mixed> $query */
-            $query = $request->query();
-            if (!$this->validSignature($query, $timestamp, $signatureHeader, $secret)) {
+            /** @var array<string, mixed> $payloadParams */
+            $payloadParams = $request->query();
+            if ($request->isMethod('post') && $payloadParams === []) {
+                $payloadParams = $request->all();
+            }
+
+            if (!$this->validSignature($payloadParams, $timestamp, $signatureHeader, $secret)) {
                 return response()->json(['status' => 'error', 'message' => 'Invalid signature.'], 401);
             }
         }
 
-        $smsId = $request->query('sms_id');
-        $status = strtoupper((string) $request->query('status', ''));
+        $smsId = $request->query('sms_id') ?? ($request->isMethod('post') ? $request->input('sms_id') : null);
+        $status = strtoupper(
+            (string) ($request->query('status') ?? ($request->isMethod('post') ? $request->input('status') : '')),
+        );
         $smsId = is_string($smsId) ? trim($smsId) : '';
 
         if ($smsId === '' || $status === '') {
             return response()->json(['status' => 'ignored']);
         }
 
-        $eventKey = $webhookId !== '' ? $webhookId : hash('sha256', $smsId . '|' . $status . '|' . $timestamp);
+        $baseEventKey = $webhookId !== '' ? $webhookId : hash('sha256', $smsId . '|' . $status . '|' . $timestamp);
+        $eventKey = $organization !== null ? 'org:' . $organization->id . ':' . $baseEventKey : $baseEventKey;
         $inserted = DB::table('webhook_events')->insertOrIgnore([
             'provider' => 'arkesel',
             'event_key' => $eventKey,
@@ -56,7 +82,17 @@ class ArkeselWebhookController extends Controller
             return response()->json(['status' => 'duplicate']);
         }
 
-        $delivery = BroadcastDelivery::query()->where('provider_message_id', $smsId)->first();
+        $deliveryQuery = BroadcastDelivery::query()->where('provider_message_id', $smsId);
+        if ($organization !== null) {
+            $deliveryQuery->where('organization_id', $organization->id);
+        } else {
+            $deliveryQuery->whereHas('organization', static fn(Builder $query) => $query->where(
+                'sms_uses_platform',
+                true,
+            ));
+        }
+
+        $delivery = $deliveryQuery->first();
         if ($delivery === null) {
             return response()->json(['status' => 'ignored']);
         }
