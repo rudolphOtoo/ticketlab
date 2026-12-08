@@ -72,7 +72,7 @@ class AppServiceProvider extends ServiceProvider
         // /api/run-scheduler: a cron's retries (cron-job.org retries failed calls) never stack runs.
         RateLimiter::for('scheduler', static fn(Request $request): Limit => Limit::perMinute((int) config(
             'services.scheduler.per_minute',
-            2,
+            10,
         ))->by('scheduler|' . (string) $request->ip()));
 
         RateLimiter::for('arkesel-sms', static fn(object $job): Limit => Limit::perMinute(max(

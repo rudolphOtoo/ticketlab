@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\DashboardController;
+use App\Livewire\Auth\ChangePassword;
 use App\Http\Controllers\DedicatedPageController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\QrCodeController;
@@ -16,6 +17,7 @@ Route::get('api/qr', QrCodeController::class)->middleware(['auth', 'throttle:300
 Route::middleware(['auth'])->group(function () {
     // Staff are redirected to their own surface; attendees land on their passes.
     Route::get('dashboard', DashboardController::class)->name('dashboard');
+    Route::get('password/change', ChangePassword::class)->name('password.change');
 });
 
 // Dedicated-mode marketing sub-pages (404 while the platform runs in multi-tenant mode).

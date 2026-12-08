@@ -47,8 +47,8 @@ return [
         'token' => env('SCHEDULER_TOKEN'),
         // "?token=" as a fallback for crons that cannot send an Authorization header (scheduler only).
         'allow_query_token' => (bool) env('SCHEDULER_ALLOW_QUERY_TOKEN', true),
-        // Calls per minute per IP, so a cron's retries never stack runs.
-        'per_minute' => 2,
+        // Calls per minute per caller, so a cron's retries never stack runs.
+        'per_minute' => 10,
     ],
 
     'postmark' => [
