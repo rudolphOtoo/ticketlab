@@ -348,13 +348,13 @@ test('zonal admins are denied sms config access and locked org admins cannot mut
         ->toBeTrue();
 
     Livewire::actingAs($orgAdmin)
-        ->test(ZonePayouts::class)
+        ->test(BroadcastHub::class)
         ->assertSee(OrganizationSmsManager::LOCKED_MESSAGE)
         ->assertSee('Read-only')
         ->call('saveSmsSettings')
         ->assertForbidden();
 
-    Livewire::actingAs($orgAdmin)->test(ZonePayouts::class)->call('verifySmsCredentials')->assertForbidden();
+    Livewire::actingAs($orgAdmin)->test(BroadcastHub::class)->call('verifySmsCredentials')->assertForbidden();
 
     // Superadmin can still edit and unlock via EditOrganization
     Http::fake([
@@ -405,9 +405,10 @@ test('organization admin settings UI saves, masks, verifies, preserves blanks, a
     ]);
 
     $component = Livewire::actingAs($admin)
-        ->test(ZonePayouts::class)
-        ->assertSee('Use TicketLab Platform SMS')
-        ->assertSee('Use Organization Arkesel Account')
+        ->test(BroadcastHub::class)
+        ->assertSee('SMS Provider & Sender ID')
+        ->assertSee('TicketLab Platform SMS')
+        ->assertSee('Organization Arkesel Account')
         ->set('smsUsesPlatform', false)
         ->set('smsApiKey', 'ark_org_secret_5678')
         ->set('smsSenderId', 'TooLongSender12')

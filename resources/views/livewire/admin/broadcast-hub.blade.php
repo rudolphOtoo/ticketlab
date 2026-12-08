@@ -17,6 +17,32 @@
         </div>
     @endif
 
+    @if ($smsSettingsVisible)
+        <details
+            class="group rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-xs"
+            data-sms-provider-card
+            data-sms-auto-open="{{ $smsSettingsAutoOpen ? 'true' : 'false' }}"
+            @if ($smsSettingsAutoOpen) open @endif
+        >
+            <summary class="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+                <div class="min-w-0">
+                    <h2 class="text-sm font-bold">SMS Provider &amp; Sender ID</h2>
+                    <p class="mt-0.5 text-[11px] text-[var(--text-secondary)]">Choose the Arkesel account that sends broadcasts and ticket SMS.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <x-ui.badge :color="$smsStatusTone" variant="outline" pill size="sm" data-sms-status>{{ $smsSettingsStatus }}</x-ui.badge>
+                    <span class="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[11px] font-semibold" data-sms-manage>
+                        <span class="group-open:hidden">Configure</span>
+                        <span class="hidden group-open:inline">Close</span>
+                    </span>
+                </div>
+            </summary>
+            <div class="border-t border-[var(--border-hairline)] p-5">
+                @include('livewire.admin.partials.sms-settings')
+            </div>
+        </details>
+    @endif
+
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-5">
         <form wire:submit="send" class="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs lg:col-span-2">
             <h2 class="text-sm font-bold">Compose</h2>
@@ -90,8 +116,8 @@
             @if ($channel !== 'email' && $smsConfigError !== null)
                 <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200" data-sms-config-blocker>
                     <p class="font-semibold">{{ $smsConfigError }}</p>
-                    @if ($canManageSms)
-                        <a href="{{ route('admin.payouts') }}" wire:navigate class="mt-1 inline-block font-semibold underline">Configure Arkesel SMS settings →</a>
+                    @if ($smsSettingsVisible)
+                        <p class="mt-1 font-semibold">Update “SMS Provider &amp; Sender ID” above to fix this.</p>
                     @endif
                 </div>
             @endif

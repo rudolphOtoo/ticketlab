@@ -12,7 +12,6 @@ use App\Models\User;
 use App\Services\Payment\OrganizationPaystackManager;
 use App\Services\Payment\PaystackConfig;
 use App\Services\Payment\PaystackSubaccountResolver;
-use App\Services\Sms\OrganizationSmsManager;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -49,30 +48,12 @@ class ZonePayouts extends Component
 
     public string $paystackPublicKey = '';
 
-    public bool $smsUsesPlatform = true;
-
-    /** Ephemeral: typed only to add or rotate the organisation's Arkesel API key, then cleared. */
-    public string $smsApiKey = '';
-
-    public string $smsSenderId = '';
-
-    /** Ephemeral: typed only to add or rotate the organisation's Arkesel webhook secret, then cleared. */
-    public string $smsWebhookSecret = '';
-
-    public ?string $smsVerificationStatus = null;
-
-    public ?string $smsVerificationError = null;
-
-    public ?string $smsFlashMessage = null;
-
     public function mount(): void
     {
         $organization = $this->organization();
 
         $this->paystackUsesPlatform = $organization->paystack_uses_platform;
         $this->paystackPublicKey = (string) $organization->paystack_public_key;
-        $this->smsUsesPlatform = (bool) $organization->sms_uses_platform;
-        $this->smsSenderId = (string) ($organization->sms_sender_id ?? '');
     }
 
     public function savePaystackGateway(OrganizationPaystackManager $manager): void
@@ -105,121 +86,6 @@ class ZonePayouts extends Component
         $this->flashMessage = $organization->paystack_uses_platform
             ? 'Paystack is now on the platform account. Re-verify every zone before selling paid tickets.'
             : 'The organisation\'s Paystack account was saved. Re-verify every zone before selling paid tickets.';
-    }
-
-    public function saveSmsSettings(OrganizationSmsManager $manager): void
-    {
-        $organization = $this->organization();
-        $actor = $this->actor();
-        $this->smsVerificationStatus = null;
-        $this->smsVerificationError = null;
-        $this->smsFlashMessage = null;
-
-        try {
-            $manager->authorizeManage($organization, $actor);
-        } catch (AuthorizationException $exception) {
-            abort(403, $exception->getMessage());
-        }
-
-        try {
-            $this->validate([
-                'smsApiKey' => ['nullable', 'string', 'max:255'],
-                'smsSenderId' => ['nullable', 'string', 'max:11', 'regex:/^[A-Za-z0-9]*$/'],
-                'smsWebhookSecret' => ['nullable', 'string', 'max:255'],
-            ], [
-                'smsSenderId.max' => 'SMS sender ID must be 11 characters or fewer.',
-                'smsSenderId.regex' => 'SMS sender ID must be alphanumeric (letters and numbers only, max 11 characters).',
-            ]);
-
-            $manager->updateConfig($organization, $actor, $this->smsUsesPlatform, [
-                'api_key' => $this->smsApiKey,
-                'sender_id' => $this->smsSenderId,
-                'webhook_secret' => $this->smsWebhookSecret,
-            ]);
-        } catch (AuthorizationException $exception) {
-            abort(403, $exception->getMessage());
-        } catch (ValidationException $exception) {
-            $this->smsApiKey = '';
-            $this->smsWebhookSecret = '';
-
-            foreach ($exception->errors() as $field => $messages) {
-                $this->addError($field, (string) ($messages[0] ?? 'These SMS settings could not be saved.'));
-            }
-
-            return;
-        }
-
-        $organization->refresh();
-        $this->smsApiKey = '';
-        $this->smsWebhookSecret = '';
-        $this->smsUsesPlatform = (bool) $organization->sms_uses_platform;
-        $this->smsSenderId = (string) ($organization->sms_sender_id ?? '');
-        $this->smsFlashMessage = $organization->sms_uses_platform
-            ? 'SMS is now using the TicketLab platform Arkesel account.'
-            : "{$organization->name}'s Arkesel SMS settings were saved.";
-    }
-
-    public function verifySmsCredentials(OrganizationSmsManager $manager): void
-    {
-        $organization = $this->organization();
-        $actor = $this->actor();
-        $this->resetErrorBag(['smsApiKey', 'smsSenderId', 'smsWebhookSecret']);
-        $this->smsVerificationStatus = null;
-        $this->smsVerificationError = null;
-        $this->smsFlashMessage = null;
-
-        try {
-            $manager->authorizeManage($organization, $actor);
-        } catch (AuthorizationException $exception) {
-            abort(403, $exception->getMessage());
-        }
-
-        try {
-            $result = $manager->verifyCredentials(
-                $organization,
-                $actor,
-                $this->smsApiKey,
-                $this->smsSenderId,
-                $this->smsWebhookSecret,
-            );
-        } catch (AuthorizationException $exception) {
-            abort(403, $exception->getMessage());
-        } catch (ValidationException $exception) {
-            $this->smsApiKey = '';
-            $this->smsWebhookSecret = '';
-
-            foreach ($exception->errors() as $field => $messages) {
-                $this->addError($field, (string) ($messages[0] ?? 'SMS credentials could not be verified.'));
-            }
-
-            return;
-        }
-
-        $this->smsApiKey = '';
-        $this->smsWebhookSecret = '';
-        $organization->refresh();
-        $this->smsUsesPlatform = (bool) $organization->sms_uses_platform;
-        $this->smsSenderId = (string) ($organization->sms_sender_id ?? '');
-
-        if (!$result['valid']) {
-            $this->smsVerificationError = $result['message'];
-            $this->addError('smsApiKey', $result['message']);
-
-            return;
-        }
-
-        $balanceParts = [];
-        if ($result['sms_balance'] !== null && $result['sms_balance'] !== '') {
-            $balanceParts[] = "SMS balance: {$result['sms_balance']}";
-        }
-        if ($result['main_balance'] !== null && $result['main_balance'] !== '') {
-            $balanceParts[] = "Main balance: {$result['main_balance']}";
-        }
-
-        $this->smsVerificationStatus = $balanceParts !== []
-            ? 'Verified · ' . implode(' · ', $balanceParts)
-            : 'Verified';
-        $this->smsFlashMessage = 'Arkesel credentials verified and saved.';
     }
 
     public function editZone(int $zoneId): void
@@ -426,7 +292,7 @@ class ZonePayouts extends Component
     public function render(PaystackSubaccountResolver $subaccounts, PaystackConfig $paystack): View
     {
         $organization = $this->organization();
-        $organization->loadMissing(['paystackLocker', 'smsLocker']);
+        $organization->loadMissing('paystackLocker');
         $actor = $this->actor();
 
         return view('livewire.admin.zone-payouts', [
@@ -437,7 +303,6 @@ class ZonePayouts extends Component
             'subaccounts' => $subaccounts,
             'paystack' => $paystack,
             'canManagePaystack' => $organization->canManagePaystackConfig($actor),
-            'canManageSms' => $organization->canManageSmsConfig($actor),
         ]);
     }
 
