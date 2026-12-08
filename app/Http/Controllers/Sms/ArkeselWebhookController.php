@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Sms;
 
 use App\Http\Controllers\Controller;
+use App\Models\Attendee;
 use App\Models\BroadcastDelivery;
 use App\Models\Organization;
+use App\Support\PhoneNumber;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -57,6 +59,13 @@ class ArkeselWebhookController extends Controller
             if (!$this->validSignature($payloadParams, $timestamp, $signatureHeader, $secret)) {
                 return response()->json(['status' => 'error', 'message' => 'Invalid signature.'], 401);
             }
+        }
+
+        $sender = $this->extractSender($request);
+        $message = $this->extractMessage($request);
+
+        if ($sender !== '' && $message !== '' && preg_match('/^\s*STOP\b/i', $message) === 1) {
+            return $this->handleStopOptOut($request, $organization, $sender);
         }
 
         $smsId = $request->query('sms_id') ?? ($request->isMethod('post') ? $request->input('sms_id') : null);
@@ -116,6 +125,67 @@ class ArkeselWebhookController extends Controller
         $delivery->forceFill($attributes)->save();
 
         return response()->json(['status' => 'ok']);
+    }
+
+    private function extractSender(Request $request): string
+    {
+        foreach (['from', 'from_number', 'msisdn', 'sender', 'phone', 'mobile'] as $key) {
+            $value = $request->input($key);
+            if (is_string($value) && trim($value) !== '') {
+                return trim($value);
+            }
+        }
+
+        return '';
+    }
+
+    private function extractMessage(Request $request): string
+    {
+        foreach (['message', 'text', 'body', 'content', 'sms', 'msg'] as $key) {
+            $value = $request->input($key);
+            if (is_string($value) && trim($value) !== '') {
+                return trim($value);
+            }
+        }
+
+        return '';
+    }
+
+    private function handleStopOptOut(Request $request, ?Organization $organization, string $sender): JsonResponse
+    {
+        $normalized = PhoneNumber::normalize($sender);
+        if ($normalized === null) {
+            return response()->json(['status' => 'ignored']);
+        }
+
+        $query = Attendee::query()->whereNotNull('phone');
+        if ($organization !== null) {
+            $query->where('organization_id', $organization->id);
+        } else {
+            // Platform callback only touches attendees of organisations that use the
+            // platform Arkesel account, mirroring the delivery-status lookup above.
+            $query->whereHas('organization', static fn (Builder $q) => $q->where('sms_uses_platform', true));
+        }
+
+        $optedOut = 0;
+        foreach ($query->get() as $attendee) {
+            if (PhoneNumber::normalize((string) $attendee->phone) !== $normalized) {
+                continue;
+            }
+
+            if ($attendee->sms_opted_out_at === null) {
+                $attendee->forceFill(['sms_opted_out_at' => now()])->save();
+            }
+            $optedOut++;
+        }
+
+        Log::info('Arkesel STOP opt-out processed.', [
+            'organization_id' => $organization?->id,
+            'sender' => $normalized,
+            'attendees_opted_out' => $optedOut,
+        ]);
+
+        return response()->json(['status' => 'ok', 'opted_out' => $optedOut]);
     }
 
     /**
