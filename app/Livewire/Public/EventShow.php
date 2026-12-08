@@ -723,7 +723,9 @@ class EventShow extends Component
     /**
      * Sanitised questionnaire answers, both labelled (for staff exports) and raw (for re-validation).
      *
-     * Answers are keyed by stable field id so renaming labels/keys later does not orphan historical values.
+     * Answers are keyed by the field's `field_key` (the same key the buyer's input is bound to). Each payload also
+     * carries the field's id and label, which is how an export tells two questions apart after a key collision.
+     * Renaming a question's key does not rewrite answers already stored under the old key.
      *
      * @param Collection<int, EventFormField> $formFields
      *
