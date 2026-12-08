@@ -18,29 +18,47 @@
     @endif
 
     @if ($smsSettingsVisible)
-        <details
-            class="group rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-xs"
+        <section
+            wire:key="sms-provider-card"
+            class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-xs"
             data-sms-provider-card
-            data-sms-auto-open="{{ $smsSettingsAutoOpen ? 'true' : 'false' }}"
-            @if ($smsSettingsAutoOpen) open @endif
+            data-sms-expanded="{{ $smsSettingsExpanded ? 'true' : 'false' }}"
         >
-            <summary class="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
                 <div class="min-w-0">
                     <h2 class="text-sm font-bold">SMS Provider &amp; Sender ID</h2>
                     <p class="mt-0.5 text-[11px] text-[var(--text-secondary)]">Choose the Arkesel account that sends broadcasts and ticket SMS.</p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                     <x-ui.badge :color="$smsStatusTone" variant="outline" pill size="sm" data-sms-status>{{ $smsSettingsStatus }}</x-ui.badge>
-                    <span class="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[11px] font-semibold" data-sms-manage>
-                        <span class="group-open:hidden">Configure</span>
-                        <span class="hidden group-open:inline">Close</span>
-                    </span>
+                    <button
+                        type="button"
+                        wire:click="toggleSmsSettings"
+                        aria-expanded="{{ $smsSettingsExpanded ? 'true' : 'false' }}"
+                        class="cursor-pointer rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[11px] font-semibold hover:bg-[var(--bg-subtle)]"
+                        data-sms-manage
+                    >
+                        {{ $smsSettingsExpanded ? 'Close' : 'Configure' }}
+                    </button>
                 </div>
-            </summary>
-            <div class="border-t border-[var(--border-hairline)] p-5">
-                @include('livewire.admin.partials.sms-settings')
             </div>
-        </details>
+            @if ($organization->isSmsLocked())
+                <div class="border-t border-[var(--border-hairline)] px-5 py-3 text-xs text-amber-800 dark:text-amber-200" data-sms-locked>
+                    <p>{{ \App\Services\Sms\OrganizationSmsManager::LOCKED_MESSAGE }}</p>
+                    <p class="mt-0.5 text-[11px] opacity-80">
+                        Read-only: only the platform administrator can change these settings.
+                        @if ($organization->sms_locked_at)
+                            Locked {{ $organization->sms_locked_at->diffForHumans() }}@if ($organization->smsLocker) by {{ $organization->smsLocker->name }}@endif.
+                        @endif
+                    </p>
+                </div>
+            @endif
+            @if ($smsSettingsExpanded)
+                <div wire:key="sms-provider-settings" class="border-t border-[var(--border-hairline)] p-5">
+                    @include('livewire.admin.partials.sms-settings')
+                </div>
+            @endif
+        </section>
     @endif
 
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-5">

@@ -60,12 +60,15 @@ test('broadcast hub auto-expands the provider card while custom credentials are 
         ->test(BroadcastHub::class)
         ->assertSee('SMS Provider & Sender ID')
         ->assertSee('Action Needed: Incomplete')
-        ->assertSeeHtml('data-sms-auto-open="true"')
+        ->assertSeeHtml('data-sms-expanded="true"')
+        ->assertSet('smsSettingsExpanded', true)
+        ->assertSee('Close')
         ->assertSee('TicketLab Platform SMS')
         ->assertSee('Organization Arkesel Account')
         ->assertSee('Save & Verify')
         ->assertSee('Save Only')
         ->assertSee('Advanced: Delivery Webhook')
+        ->assertSee('Copied!')
         ->assertSee('Uppercase letters and numbers only, max 11 characters. Never truncated.')
         ->assertSee(url('/api/sms/arkesel/callback/hub-org'));
 });
@@ -92,11 +95,9 @@ test('org admins save and verify Arkesel SMS in one flow directly inside Broadca
         ->assertSet('smsApiKey', '')
         ->assertSet('smsWebhookSecret', '')
         ->assertSet('smsVerificationStatus', 'Verified · SMS balance: 500 · Main balance: GHS 25.00')
-        ->assertSee('Verified · SMS balance: 500 · Main balance: GHS 25.00')
         ->assertSee('Own Arkesel: HubSender · Verified')
-        ->assertSee('Copied!')
-        ->assertSeeHtml('data-sms-auto-open="false"')
-        ->assertSee(url('/api/sms/arkesel/callback/hub-org'));
+        ->assertSet('smsSettingsExpanded', false)
+        ->assertSeeHtml('data-sms-expanded="false"');
 
     expect($component->html())
         ->not->toContain('ark_hub_key_1234')->and($component->html())
@@ -138,6 +139,37 @@ test('failed verification surfaces a readable error without leaking the key', fu
 
     $org->refresh();
     expect($org->isSmsVerified())->toBeFalse();
+});
+
+test('the provider card stays open across Livewire updates until the user closes it', function (): void {
+    $org = Organization::factory()->create();
+    $admin = User::factory()->create()->assignMembership('admin', $org->id);
+
+    $component = Livewire::actingAs($admin)
+        ->test(BroadcastHub::class)
+        ->assertSet('smsSettingsExpanded', false)
+        ->assertDontSee('TicketLab Platform SMS')
+        ->call('toggleSmsSettings')
+        ->assertSet('smsSettingsExpanded', true)
+        ->assertSee('TicketLab Platform SMS')
+        ->assertSee('Close')
+        ->set('smsUsesPlatform', false)
+        ->set('smsApiKey', 'ark_key_1234')
+        ->set('smsSenderId', 'TooLongSender12')
+        ->call('saveSmsSettings')
+        ->assertHasErrors(['smsSenderId'])
+        ->assertSet('smsSettingsExpanded', true)
+        ->assertSee('Organization Arkesel Account')
+        ->assertSee('Save & Verify');
+
+    // A full re-render (wire:poll or $refresh) must not fold the card back up.
+    $component->call('$refresh')->assertSet('smsSettingsExpanded', true)->assertSee('Save & Verify');
+
+    $component
+        ->call('toggleSmsSettings')
+        ->assertSet('smsSettingsExpanded', false)
+        ->assertDontSee('TicketLab Platform SMS')
+        ->assertSee('Configure');
 });
 
 test('zone-scoped admins cannot see or change the Broadcast Hub SMS card', function (): void {
