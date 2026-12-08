@@ -15,7 +15,10 @@ class EnsurePasswordChanged
     {
         $user = Auth::user();
 
-        if ($user !== null && (bool) ($user->must_change_password ?? false) && !$request->routeIs('password.change')) {
+        if ($user !== null && (bool) ($user->must_change_password ?? false)
+            && !$request->routeIs('password.change')
+            && !$request->routeIs('livewire.update')
+            && !$request->expectsJson()) {
             return redirect()->route('password.change');
         }
 
