@@ -20,9 +20,17 @@ final class ArkeselClient
         array $recipients,
         ?string $callbackUrl = null,
     ): ArkeselSendResult {
+        if ($config->configurationError !== null) {
+            return ArkeselSendResult::failed($config->configurationError, 422);
+        }
+
         $senderError = ArkeselConfig::validateSenderId($config->senderId);
         if ($senderError !== null) {
             return ArkeselSendResult::failed($senderError, 422);
+        }
+
+        if (!$config->isPlatform && $config->apiKey === '') {
+            return ArkeselSendResult::failed('Organization Arkesel API key is not configured.', 422);
         }
 
         $normalized = array_values(array_unique(array_filter(
@@ -137,5 +145,123 @@ final class ArkeselClient
             'invalid_recipients' => $invalid,
             'retryable' => $retryable,
         ]);
+    }
+
+    /**
+     * Confirm an Arkesel API key against GET /clients/balance-details.
+     *
+     * @return array{
+     *     valid: bool,
+     *     status: 'valid'|'invalid'|'unreachable'|'malformed',
+     *     message: string,
+     *     sms_balance: string|null,
+     *     main_balance: string|null,
+     *     http_status: int|null,
+     * }
+     */
+    public function verifyCredentials(
+        #[\SensitiveParameter]
+        ArkeselConfig|string $credentials,
+        ?string $baseUrl = null,
+        ?int $timeout = null,
+    ): array {
+        $apiKey = trim($credentials instanceof ArkeselConfig ? $credentials->apiKey : $credentials);
+        $resolvedBaseUrl = rtrim(
+            $baseUrl
+            ?? (
+                $credentials instanceof ArkeselConfig
+                    ? $credentials->baseUrl()
+                    : (string) config('sms.arkesel.base_url', 'https://sms.arkesel.com/api/v2')
+            ),
+            '/',
+        );
+        $resolvedTimeout = max(
+            2,
+            $timeout
+            ?? (
+                $credentials instanceof ArkeselConfig
+                    ? $credentials->timeout()
+                    : (int) config('sms.arkesel.timeout', 10)
+            ),
+        );
+
+        if ($apiKey === '') {
+            return $this->verificationResult(false, 'malformed', 'Enter an Arkesel API key.');
+        }
+
+        try {
+            $response = Http::baseUrl($resolvedBaseUrl)
+                ->acceptJson()
+                ->connectTimeout(min(5, $resolvedTimeout))
+                ->timeout($resolvedTimeout)
+                ->withHeaders(['api-key' => $apiKey])
+                ->get('/clients/balance-details');
+        } catch (Throwable $exception) {
+            Log::warning('Arkesel credentials could not be verified: request failed.', [
+                'error' => $exception->getMessage(),
+            ]);
+
+            return $this->verificationResult(false, 'unreachable', 'Arkesel could not be reached. Try again.');
+        }
+
+        $json = $response->json();
+        $data = is_array($json) && is_array($json['data'] ?? null) ? $json['data'] : [];
+        $status = is_array($json) && is_string($json['status'] ?? null) ? strtolower($json['status']) : '';
+
+        if ($response->successful() && ($status === 'success' || $status === '' || $data !== [])) {
+            $smsBalance =
+                $data['sms_balance'] ?? $data['balance'] ?? (is_array($json) ? $json['sms_balance'] ?? null : null);
+            $mainBalance = $data['main_balance'] ?? null;
+
+            return $this->verificationResult(true, 'valid', 'Arkesel credentials verified.', [
+                'sms_balance' => is_scalar($smsBalance) ? (string) $smsBalance : null,
+                'main_balance' => is_scalar($mainBalance) ? (string) $mainBalance : null,
+                'http_status' => $response->status(),
+            ]);
+        }
+
+        if ($response->serverError() || $response->status() === 429) {
+            return $this->verificationResult(false, 'unreachable', 'Arkesel could not be reached. Try again.', [
+                'http_status' => $response->status(),
+            ]);
+        }
+
+        $providerMessage =
+            is_array($json) && is_string($json['message'] ?? null) && trim($json['message']) !== ''
+                ? trim($json['message'])
+                : 'Arkesel rejected this API key. Check that it belongs to an active account.';
+
+        Log::warning('Arkesel rejected an API key during credential verification.', [
+            'http_status' => $response->status(),
+        ]);
+
+        return $this->verificationResult(false, 'invalid', $providerMessage, [
+            'http_status' => $response->status(),
+        ]);
+    }
+
+    /**
+     * @param 'valid'|'invalid'|'unreachable'|'malformed' $status
+     * @param array{sms_balance?: string|null, main_balance?: string|null, http_status?: int|null} $meta
+     *
+     * @return array{
+     *     valid: bool,
+     *     status: 'valid'|'invalid'|'unreachable'|'malformed',
+     *     message: string,
+     *     sms_balance: string|null,
+     *     main_balance: string|null,
+     *     http_status: int|null,
+     * }
+     */
+    private function verificationResult(bool $valid, string $status, string $message, array $meta = []): array
+    {
+        return [
+            'valid' => $valid,
+            'status' => $status,
+            'message' => $message,
+            'sms_balance' => $meta['sms_balance'] ?? null,
+            'main_balance' => $meta['main_balance'] ?? null,
+            'http_status' => $meta['http_status'] ?? null,
+        ];
     }
 }

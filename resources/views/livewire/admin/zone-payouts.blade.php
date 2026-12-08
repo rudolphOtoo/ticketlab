@@ -92,6 +92,169 @@
         @endif
     </section>
 
+    <section class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5" data-sms-settings>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <h2 class="text-sm font-bold">SMS provider (Arkesel)</h2>
+                <p class="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                    Configure whether broadcasts and ticket confirmation SMS send via the TicketLab platform account or your organisation's own Arkesel account.
+                </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-[11px]">
+                <x-ui.badge color="zinc" pill size="sm">{{ $organization->sms_uses_platform ? 'Platform account' : 'Own account' }}</x-ui.badge>
+                @unless ($organization->sms_uses_platform)
+                    @if ($organization->isSmsVerified())
+                        <x-ui.badge color="emerald" pill size="sm">Verified</x-ui.badge>
+                    @else
+                        <x-ui.badge color="amber" pill size="sm">Not verified</x-ui.badge>
+                    @endif
+                @endunless
+                @if ($organization->isSmsLocked())
+                    <x-ui.badge color="zinc" pill size="sm">Locked</x-ui.badge>
+                @endif
+            </div>
+        </div>
+
+        @if ($organization->isSmsLocked())
+            <div class="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200" data-sms-locked>
+                SMS settings for this organization are locked by the platform administrator.
+                @if ($organization->sms_locked_at)
+                    <span class="block text-[11px] opacity-80">Locked {{ $organization->sms_locked_at->diffForHumans() }}@if ($organization->smsLocker) by {{ $organization->smsLocker->name }}@endif.</span>
+                @endif
+            </div>
+        @endif
+
+        @if ($smsFlashMessage)
+            <div class="mt-3 flex items-center justify-between rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+                <span>{{ $smsFlashMessage }}</span>
+                <button type="button" wire:click="$set('smsFlashMessage', null)" class="cursor-pointer">&times;</button>
+            </div>
+        @endif
+
+        @if ($smsVerificationStatus)
+            <div class="mt-3 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-300" data-sms-verified-status>
+                {{ $smsVerificationStatus }}
+            </div>
+        @endif
+
+        @if ($smsVerificationError)
+            <div class="mt-3 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-300" data-sms-verification-error>
+                {{ $smsVerificationError }}
+            </div>
+        @endif
+
+        @unless ($canManageSms)
+            <p class="mt-3 text-[11px] text-[var(--text-secondary)]">Read-only: only the platform administrator can change these settings while they are locked.</p>
+        @endunless
+
+        <form wire:submit="saveSmsSettings" class="mt-4 space-y-4">
+            <fieldset class="grid gap-2 sm:grid-cols-2" @disabled(!$canManageSms)>
+                <label class="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-xs has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
+                    <input type="radio" name="zone_sms_provider" wire:model.live="smsUsesPlatform" value="1" class="mt-0.5" @disabled(!$canManageSms) />
+                    <span>
+                        <span class="block font-semibold text-[var(--text-primary)]">Use TicketLab Platform SMS</span>
+                        <span class="mt-0.5 block text-[11px] text-[var(--text-secondary)]">Send through the shared platform Arkesel account.</span>
+                    </span>
+                </label>
+                <label class="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-xs has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
+                    <input type="radio" name="zone_sms_provider" wire:model.live="smsUsesPlatform" value="0" class="mt-0.5" @disabled(!$canManageSms) />
+                    <span>
+                        <span class="block font-semibold text-[var(--text-primary)]">Use Organization Arkesel Account</span>
+                        <span class="mt-0.5 block text-[11px] text-[var(--text-secondary)]">Use your own Arkesel API key, approved Sender ID, and webhook secret.</span>
+                    </span>
+                </label>
+            </fieldset>
+
+            @unless ($smsUsesPlatform)
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <div>
+                        <label for="zone-sms-api-key" class="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">Arkesel API key</label>
+                        <input id="zone-sms-api-key" type="password" wire:model="smsApiKey" autocomplete="new-password" placeholder="{{ $organization->maskedSmsApiKey() ?? 'Paste Arkesel API key…' }}" class="{{ $inputClass }} font-mono disabled:cursor-not-allowed disabled:opacity-60" @disabled(!$canManageSms) />
+                        <p class="mt-1 text-[11px] text-[var(--text-tertiary)]">
+                            @if ($organization->maskedSmsApiKey())
+                                Current key: <span class="font-mono">{{ $organization->maskedSmsApiKey() }}</span>. Leave blank to keep it.
+                            @else
+                                Encrypted at rest and never exposed after saving.
+                            @endif
+                        </p>
+                        @error('smsApiKey') <p class="mt-1 text-[11px] text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
+                    </div>
+
+                    <div>
+                        <div class="mb-1 flex items-center justify-between gap-2">
+                            <label for="zone-sms-sender-id" class="block text-[11px] font-semibold text-[var(--text-secondary)]">Sender ID</label>
+                            <span class="text-[10px] tabular-nums {{ mb_strlen(trim($smsSenderId)) > 11 ? 'font-semibold text-red-600 dark:text-red-400' : 'text-[var(--text-tertiary)]' }}">{{ mb_strlen(trim($smsSenderId)) }}/11</span>
+                        </div>
+                        <input id="zone-sms-sender-id" type="text" wire:model.live="smsSenderId" placeholder="e.g. PerezDome" class="{{ $inputClass }} font-mono disabled:cursor-not-allowed disabled:opacity-60" @disabled(!$canManageSms) />
+                        <p class="mt-1 text-[11px] text-[var(--text-tertiary)]">Approved alphanumeric Arkesel sender ID (max 11 chars, never truncated).</p>
+                        @error('smsSenderId') <p class="mt-1 text-[11px] text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
+                    </div>
+
+                    <div class="sm:col-span-2">
+                        <label for="zone-sms-webhook-secret" class="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">Webhook secret (optional)</label>
+                        <input id="zone-sms-webhook-secret" type="password" wire:model="smsWebhookSecret" autocomplete="new-password" placeholder="{{ $organization->maskedSmsWebhookSecret() ?? 'Optional Arkesel webhook signing secret…' }}" class="{{ $inputClass }} font-mono disabled:cursor-not-allowed disabled:opacity-60" @disabled(!$canManageSms) />
+                        <p class="mt-1 text-[11px] text-[var(--text-tertiary)]">
+                            @if ($organization->maskedSmsWebhookSecret())
+                                Current secret: <span class="font-mono">{{ $organization->maskedSmsWebhookSecret() }}</span>. Leave blank to keep it.
+                            @else
+                                Used to verify signed delivery callbacks on your organisation's callback URL.
+                            @endif
+                        </p>
+                        @error('smsWebhookSecret') <p class="mt-1 text-[11px] text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
+                    </div>
+                </div>
+
+                @php
+                    $orgSmsWebhookUrl = url('/api/sms/arkesel/callback/' . $organization->slug);
+                @endphp
+                <div class="rounded-xl bg-[var(--bg-subtle)] p-3 text-[11px] text-[var(--text-secondary)]" x-data="{ copied: false }">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span>Org-scoped Arkesel callback URL:</span>
+                        <button
+                            type="button"
+                            x-on:click="navigator.clipboard.writeText(@js($orgSmsWebhookUrl)); copied = true; setTimeout(() => copied = false, 2000)"
+                            class="cursor-pointer rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[10px] font-semibold text-[var(--text-primary)]"
+                        >
+                            <span x-show="!copied">Copy URL</span>
+                            <span x-show="copied" style="display: none;">Copied</span>
+                        </button>
+                    </div>
+                    <span class="mt-1 block break-all font-mono text-[var(--text-primary)]" data-sms-webhook>{{ $orgSmsWebhookUrl }}</span>
+                </div>
+            @else
+                <div>
+                    <div class="mb-1 flex items-center justify-between gap-2">
+                        <label for="zone-sms-sender-id" class="block text-[11px] font-semibold text-[var(--text-secondary)]">Sender ID (optional platform override)</label>
+                        <span class="text-[10px] tabular-nums {{ mb_strlen(trim($smsSenderId)) > 11 ? 'font-semibold text-red-600 dark:text-red-400' : 'text-[var(--text-tertiary)]' }}">{{ mb_strlen(trim($smsSenderId)) }}/11</span>
+                    </div>
+                    <input id="zone-sms-sender-id" type="text" wire:model.live="smsSenderId" placeholder="{{ config('sms.arkesel.sender_id', 'TicketLab') }}" class="{{ $inputClass }} font-mono disabled:cursor-not-allowed disabled:opacity-60" @disabled(!$canManageSms) />
+                    <p class="mt-1 text-[11px] text-[var(--text-tertiary)]">Leave blank to use the default platform sender ID. Must be approved on the platform Arkesel account (max 11 chars).</p>
+                    @error('smsSenderId') <p class="mt-1 text-[11px] text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
+                </div>
+            @endunless
+
+            <p class="text-[11px] text-[var(--text-tertiary)]">
+                Editing the Arkesel API key or Sender ID invalidates verification until you re-verify credentials.
+                @if ($organization->isSmsVerified() && $organization->sms_verified_at)
+                    Last verified {{ $organization->sms_verified_at->diffForHumans() }}.
+                @endif
+            </p>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="submit" @disabled(!$canManageSms) class="cursor-pointer rounded-xl bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-[var(--color-primary-fg)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
+                    <span wire:loading.remove wire:target="saveSmsSettings">Save SMS settings</span>
+                    <span wire:loading wire:target="saveSmsSettings">Saving SMS settings…</span>
+                </button>
+                @unless ($smsUsesPlatform)
+                    <button type="button" wire:click="verifySmsCredentials" @disabled(!$canManageSms) class="cursor-pointer rounded-xl border border-[var(--border-hairline)] px-4 py-2 text-xs font-semibold hover:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50">
+                        <span wire:loading.remove wire:target="verifySmsCredentials">Verify Arkesel Credentials</span>
+                        <span wire:loading wire:target="verifySmsCredentials">Verifying with Arkesel…</span>
+                    </button>
+                @endunless
+            </div>
+        </form>
+    </section>
+
     <div class="flex flex-wrap items-center gap-2 text-[11px]">
         <span class="text-[var(--text-secondary)]" data-payout-policy>
             Every paid ticket settles straight to its {{ strtolower($label) }}'s subaccount. A {{ strtolower($label) }} without a verified subaccount cannot sell paid tickets, and paid events cannot be published until every {{ strtolower($label) }} has one.
