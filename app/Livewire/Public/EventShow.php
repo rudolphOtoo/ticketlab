@@ -840,6 +840,12 @@ class EventShow extends Component
         }
 
         if ($field->isBooleanCheckbox()) {
+            // An untouched optional box is absent from the payload, not a deliberate "no"; only a value the
+            // guest actually sent is coerced, so blank questions stay unanswered instead of storing false.
+            if ($value === null || $value === '') {
+                return null;
+            }
+
             return filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) === true;
         }
 
