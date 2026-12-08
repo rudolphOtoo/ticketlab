@@ -168,3 +168,25 @@
   - Views: `401.blade.php`, `403.blade.php`, `404.blade.php`, `419.blade.php`, `429.blade.php`, `500.blade.php`, `503.blade.php`.
 - [x] **`[ERR-02]` Error Pages Feature Tests**
   - Author `tests/Feature/Errors/BrandedErrorPagesTest.php` verifying HTTP response codes and branded view rendering.
+
+---
+
+## 🟢 Done: Arkesel multi-tenant SMS broadcast, Broadcast Hub SMS settings, STOP opt-out (2026-12-08)
+
+- [x] Multi-tenant Arkesel credentials, verification and locks (`app/Services/Sms/OrganizationSmsManager.php`, `Organization` SMS fields, `ArkeselConfig`, `ArkeselClient`).
+- [x] Arkesel SMS broadcast hub, preview, queue and webhooks (`app/Livewire/Admin/BroadcastHub.php`, `Concerns/ManagesSmsSettings.php`, `ArkeselWebhookController`).
+- [x] Broadcast Hub is the sole SMS provider settings home; Zone Payouts no longer manages SMS.
+- [x] Org-scoped Arkesel callback route with tenant isolation; platform callback cannot touch custom-account deliveries.
+- [x] `sms_opted_out_at` on attendees; Broadcast Hub excludes opted-out recipients.
+- [x] STOP opt-out handling in `ArkeselWebhookController` (normalized phone, org scoping, idempotent, platform scoped to platform orgs).
+- [x] Unused `manageSms` / `lockSms` policy methods removed from `OrganizationPolicy`.
+- [x] Migration `2026_12_08_100000_add_arkesel_verification_and_webhook_to_organizations_table` applied to Neon and production.
+- [x] Permanent Pest coverage: `tests/Feature/Sms/ArkeselStopOptOutTest.php` (5 tests).
+- [x] Deferred: multi-provider SMS abstraction → `docs/backlog.md`.
+
+### Follow-ups
+- [ ] Disable `APP_DEBUG` in Vercel production.
+- [ ] Rotate Neon DB password and `SCHEDULER_TOKEN`.
+- [ ] Run `media:convert-legacy-cloudinary --execute`, then remove `MEDIA_DISK`/`CLOUDINARY_FOLDER`.
+- [ ] Verify sender domain in Brevo.
+- [ ] Optionally implement multi-provider SMS abstraction from backlog.

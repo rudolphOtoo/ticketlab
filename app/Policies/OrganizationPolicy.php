@@ -19,13 +19,4 @@ final class OrganizationPolicy
         return $user->isSuperAdmin();
     }
 
-    public function manageSms(User $user, Organization $organization): bool
-    {
-        return $organization->canManageSmsConfig($user);
-    }
-
-    public function lockSms(User $user, Organization $organization): bool
-    {
-        return $user->isSuperAdmin();
-    }
 }
