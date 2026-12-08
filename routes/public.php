@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Payment\PaystackWebhookController;
+use App\Http\Controllers\Sms\ArkeselWebhookController;
 use App\Http\Controllers\TenantHomeController;
 use App\Http\Controllers\TenantPageController;
 use App\Http\Controllers\TicketPassPdfController;
@@ -33,6 +34,11 @@ Route::post('api/paystack/webhook/{organization:slug}', [
     'handleForOrganization',
 ])
     ->name('public.paystack.webhook.organization')
+    ->middleware('throttle:300,1')
+    ->withoutMiddleware([ValidateCsrfToken::class]);
+
+Route::match(['get', 'post'], 'api/sms/arkesel/callback', [ArkeselWebhookController::class, 'handle'])
+    ->name('public.sms.arkesel.callback')
     ->middleware('throttle:300,1')
     ->withoutMiddleware([ValidateCsrfToken::class]);
 

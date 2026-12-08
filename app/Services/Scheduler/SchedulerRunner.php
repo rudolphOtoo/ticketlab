@@ -7,6 +7,7 @@ namespace App\Services\Scheduler;
 use App\Models\SchedulerRun;
 use App\Services\Scheduler\Tasks\CleanUp;
 use App\Services\Scheduler\Tasks\RecheckPayoutSubaccounts;
+use App\Services\Scheduler\Tasks\ReconcileArkeselDeliveries;
 use App\Services\Scheduler\Tasks\ReconcilePendingPayments;
 use App\Services\Scheduler\Tasks\ReleaseExpiredHolds;
 use App\Services\Scheduler\Tasks\SendOwedTicketEmails;
@@ -38,6 +39,7 @@ final class SchedulerRunner
         ReleaseExpiredHolds::class,
         ReconcilePendingPayments::class,
         SendOwedTicketEmails::class,
+        ReconcileArkeselDeliveries::class,
         WorkQueues::class,
         RecheckPayoutSubaccounts::class,
         CleanUp::class,

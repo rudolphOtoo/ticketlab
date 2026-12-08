@@ -38,7 +38,7 @@ final readonly class BroadcastSender
             ->all();
 
         $batch = Bus::batch($jobs)->name("Broadcast: {$broadcast->subject}")->allowFailures()->dispatch();
-        $broadcast->update(['batch_id' => $batch->id]);
+        $broadcast->update(['batch_id' => $batch->id, 'email_batch_id' => $batch->id]);
 
         return $plan;
     }

@@ -54,6 +54,7 @@ class Attendee extends Model
         'name',
         'email',
         'phone',
+        'sms_opted_out_at',
         'qr_code_hash',
         'checked_in_at',
         'checked_in_by',
@@ -65,6 +66,7 @@ class Attendee extends Model
         return [
             'checked_in_at' => 'datetime',
             'zone_assigned_at' => 'datetime',
+            'sms_opted_out_at' => 'datetime',
             'custom_fields' => 'array',
         ];
     }

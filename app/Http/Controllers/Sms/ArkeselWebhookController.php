@@ -1,0 +1,167 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Sms;
+
+use App\Http\Controllers\Controller;
+use App\Models\BroadcastDelivery;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+class ArkeselWebhookController extends Controller
+{
+    public function handle(Request $request): JsonResponse
+    {
+        $secret = trim((string) config('sms.arkesel.webhook_secret', ''));
+        $timestamp = (string) $request->header('X-Arkesel-Webhook-Timestamp', '');
+        $signatureHeader = (string) $request->header('X-Arkesel-Webhook-Signature', '');
+        $webhookId = (string) $request->header('X-Arkesel-Webhook-Id', '');
+
+        if ($secret === '') {
+            if (app()->environment('local', 'testing')) {
+                // Local/test convenience when no webhook secret is configured.
+            } else {
+                Log::warning('Rejected Arkesel webhook: webhook secret is not configured.');
+
+                return response()->json(['status' => 'error', 'message' => 'Webhook not configured.'], 503);
+            }
+        } else {
+            /** @var array<string, mixed> $query */
+            $query = $request->query();
+            if (!$this->validSignature($query, $timestamp, $signatureHeader, $secret)) {
+                return response()->json(['status' => 'error', 'message' => 'Invalid signature.'], 401);
+            }
+        }
+
+        $smsId = $request->query('sms_id');
+        $status = strtoupper((string) $request->query('status', ''));
+        $smsId = is_string($smsId) ? trim($smsId) : '';
+
+        if ($smsId === '' || $status === '') {
+            return response()->json(['status' => 'ignored']);
+        }
+
+        $eventKey = $webhookId !== '' ? $webhookId : hash('sha256', $smsId . '|' . $status . '|' . $timestamp);
+        $inserted = DB::table('webhook_events')->insertOrIgnore([
+            'provider' => 'arkesel',
+            'event_key' => $eventKey,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        if ($inserted === 0) {
+            return response()->json(['status' => 'duplicate']);
+        }
+
+        $delivery = BroadcastDelivery::query()->where('provider_message_id', $smsId)->first();
+        if ($delivery === null) {
+            return response()->json(['status' => 'ignored']);
+        }
+
+        $mapped = $this->mapStatus($status);
+        $attributes = [
+            'provider_status' => $status,
+            'updated_at' => now(),
+        ];
+
+        if ($mapped !== null) {
+            $attributes['status'] = $mapped;
+            if ($mapped === BroadcastDelivery::STATUS_DELIVERED) {
+                $attributes['delivered_at'] = now();
+            }
+            if ($mapped === BroadcastDelivery::STATUS_FAILED) {
+                $attributes['error'] = 'Provider status: ' . $status;
+            }
+        }
+
+        $delivery->forceFill($attributes)->save();
+
+        return response()->json(['status' => 'ok']);
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     */
+    private function validSignature(
+        array $query,
+        string $timestamp,
+        string $signatureHeader,
+        #[\SensitiveParameter]
+        string $secret,
+    ): bool {
+        if ($timestamp === '' || !ctype_digit($timestamp)) {
+            return false;
+        }
+
+        $now = time();
+        $ts = (int) $timestamp;
+        if (abs($now - $ts) > 300) {
+            return false;
+        }
+
+        $payload = $this->canonicalJson($this->sortRecursively($query));
+        $signed = $timestamp . '.' . $payload;
+        $computed = hash_hmac('sha256', $signed, $secret);
+        $signatures = $this->extractSignatures($signatureHeader);
+
+        foreach ($signatures as $candidate) {
+            if (hash_equals($computed, $candidate)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @return list<string> */
+    private function extractSignatures(string $header): array
+    {
+        $signatures = [];
+        foreach (explode(',', $header) as $part) {
+            $part = trim($part);
+            if (str_starts_with($part, 'v1=')) {
+                $signatures[] = substr($part, 3);
+            }
+        }
+
+        return $signatures;
+    }
+
+    private function mapStatus(string $status): ?string
+    {
+        return match (strtoupper($status)) {
+            'DELIVERED' => BroadcastDelivery::STATUS_DELIVERED,
+            'SUBMITTED', 'QUEUED' => BroadcastDelivery::STATUS_SENT,
+            'NOT_DELIVERED', 'PROHIBITED', 'EXPIRED', 'FAILED', 'REJECTED' => BroadcastDelivery::STATUS_FAILED,
+            default => null,
+        };
+    }
+
+    /** @param mixed $value */
+    private function sortRecursively(mixed $value): mixed
+    {
+        if (!is_array($value)) {
+            return $value;
+        }
+
+        if (array_is_list($value)) {
+            return array_map($this->sortRecursively(...), $value);
+        }
+
+        ksort($value);
+        foreach ($value as $key => $item) {
+            $value[$key] = $this->sortRecursively($item);
+        }
+
+        return $value;
+    }
+
+    /** @param mixed $payload */
+    private function canonicalJson(mixed $payload): string
+    {
+        return (string) json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+}

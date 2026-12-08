@@ -75,6 +75,11 @@ class AppServiceProvider extends ServiceProvider
             2,
         ))->by('scheduler|' . (string) $request->ip()));
 
+        RateLimiter::for('arkesel-sms', static fn(object $job): Limit => Limit::perMinute(max(
+            1,
+            (int) config('sms.arkesel.rate_per_minute', 60),
+        ))->by('arkesel-sms'));
+
         // MAIL_MAILER=brevo: Brevo's HTTP API instead of its SMTP relay, so the account's xkeysib- API key is enough.
         Mail::extend(
             'brevo',

@@ -64,6 +64,11 @@ return [
         'overrun_seconds' => 15,
     ],
 
+    'reconcile_arkesel' => [
+        'time_budget_seconds' => 3,
+        'overrun_seconds' => 2,
+    ],
+
     'worker' => [
         'time_budget_seconds' => (int) env('SCHEDULER_WORKER_MAX_TIME', 12),
         'max_jobs' => (int) env('SCHEDULER_WORKER_MAX_JOBS', 50),

@@ -38,7 +38,7 @@
     <section class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-xs">
         <h2 class="border-b border-[var(--border-hairline)] px-5 py-4 text-sm font-bold">Broadcast Batches</h2>
         @forelse ($broadcasts as $broadcast)
-            @php $batch = $batches[$broadcast->id] ?? null; @endphp
+            @php $batch = $batches[$broadcast->id] ?? null; $smsBatch = $smsBatches[$broadcast->id] ?? null; @endphp
             <div wire:key="batch-{{ $broadcast->id }}" class="flex flex-col gap-2 border-b border-[var(--border-hairline)] px-5 py-3.5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
                 <div class="min-w-0">
                     <p class="truncate text-xs font-semibold">{{ $broadcast->subject }}</p>

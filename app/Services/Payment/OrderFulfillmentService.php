@@ -109,7 +109,9 @@ class OrderFulfillmentService
         if ($passesIssued) {
             // Right after the response, not on the next cron run; the cron only retries what is left.
             app(TicketEmailer::class)->sendSoon($fulfilled);
-            SendTicketSms::dispatchIf((bool) config('sms.enabled', false), $fulfilled->id);
+            if ((bool) config('sms.enabled', false) && filled($fulfilled->customer_phone)) {
+                SendTicketSms::dispatch($fulfilled->id)->onQueue('transactional');
+            }
         }
 
         return $fulfilled;
