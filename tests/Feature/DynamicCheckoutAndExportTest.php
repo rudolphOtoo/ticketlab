@@ -171,10 +171,14 @@ test('submitted answers are stored on the order and on the issued pass', functio
 
     $order = Order::query()->where('reference', $checkout->get('orderReference'))->firstOrFail();
 
-    expect($order->metadata['custom_fields']['t_shirt_size'])
-        ->toBe(['label' => 'T-Shirt Size', 'value' => 'Large'])
-        ->and($order->metadata['custom_fields'])
-        ->not->toHaveKey('retired_question');
+    $stored = collect($order->metadata['custom_fields'] ?? []);
+    $shirt = $stored->firstWhere('key', 't_shirt_size');
+
+    expect($shirt)
+        ->not->toBeNull()->and($shirt['label'])->toBe('T-Shirt Size')->and($shirt['value'])->toBe('Large')->and(
+            $shirt['id'],
+        )->toBeInt()->and($stored->pluck('key')->all())
+        ->not->toContain('retired_question')->and($order->metadata['form_responses']['t_shirt_size'])->toBe('Large');
 
     $attendee = paid_attendee($checkout);
 
@@ -199,19 +203,19 @@ test('the attendee csv unrolls each question into its own column with the plain 
 
     expect($row)
         ->toHaveKeys([
-            'Custom Field: T-Shirt Size',
-            'Custom Field: Bus Route',
-            'Custom Field: Dietary Requirements',
-            'Custom Field: Photo Consent',
-            'Custom Field: Retired Question',
+            'T-Shirt Size',
+            'Bus Route',
+            'Dietary Requirements',
+            'Photo Consent',
+            'Retired Question',
         ])
-        ->and($row['Custom Field: T-Shirt Size'])
+        ->and($row['T-Shirt Size'])
         ->toBe('Large')
-        ->and($row['Custom Field: Bus Route'])
+        ->and($row['Bus Route'])
         ->toBe('Accra, Madina')
-        ->and($row['Custom Field: Dietary Requirements'])
-        ->toBe('N/A')
-        ->and($row['Custom Field: Photo Consent'])
+        ->and($row['Dietary Requirements'])
+        ->toBe('')
+        ->and($row['Photo Consent'])
         ->toBe('Yes')
         ->and($row['Name'])
         ->toBe('Kofi Boateng');
@@ -244,13 +248,13 @@ test('an all-events export unrolls questions from every event', function (): voi
 
     $rows = collect(exported_rows($this, null))->keyBy('Name');
 
-    expect($rows['Kofi Boateng']['Custom Field: T-Shirt Size'])
+    expect($rows['Kofi Boateng']['T-Shirt Size'])
         ->toBe('Small')
-        ->and($rows['Kofi Boateng']['Custom Field: Home Church'])
+        ->and($rows['Kofi Boateng']['Home Church'])
         ->toBe('')
-        ->and($rows['Ama Mensah']['Custom Field: T-Shirt Size'])
+        ->and($rows['Ama Mensah']['T-Shirt Size'])
         ->toBe('XL')
-        ->and($rows['Ama Mensah']['Custom Field: Home Church'])
+        ->and($rows['Ama Mensah']['Home Church'])
         ->toBe('Grace Chapel');
 });
 
@@ -268,5 +272,300 @@ test('a question labelled like a standard column never overwrites it', function 
 
     [$row] = exported_rows($this, $this->event->id);
 
-    expect($row['Email'])->toBe('kofi@example.com')->and($row['Custom Field: Email'])->toBe('kofi@work.example');
+    expect($row['Email'])->toBe('kofi@example.com')->and($row['Email (work_email)'])->toBe('kofi@work.example');
+});
+
+test('multi-select checkbox and typed fields validate and export as clean values', function (): void {
+    EventFormField::create([
+        'organization_id' => $this->org->id,
+        'event_id' => $this->event->id,
+        'field_key' => 'sessions',
+        'label' => 'Sessions',
+        'field_type' => 'checkbox',
+        'options' => ['Day 1', 'Day 2', 'Day 3'],
+        'is_required' => true,
+        'sort_order' => 7,
+    ]);
+    EventFormField::create([
+        'organization_id' => $this->org->id,
+        'event_id' => $this->event->id,
+        'field_key' => 'age',
+        'label' => 'Age',
+        'field_type' => 'number',
+        'is_required' => true,
+        'sort_order' => 8,
+    ]);
+    EventFormField::create([
+        'organization_id' => $this->org->id,
+        'event_id' => $this->event->id,
+        'field_key' => 'contact_email',
+        'label' => 'Contact Email',
+        'field_type' => 'email',
+        'is_required' => false,
+        'sort_order' => 9,
+    ]);
+
+    checkout_with($this, ['t_shirt_size' => 'Small', 'sessions' => ['Bad'], 'age' => 'nope'])->assertHasErrors([
+        'customFieldResponses.sessions.0',
+        'customFieldResponses.age',
+    ]);
+
+    paid_attendee(checkout_with($this, [
+        't_shirt_size' => 'Small',
+        'sessions' => ['Day 1', 'Day 3'],
+        'age' => '32',
+        'contact_email' => 'TEST@EXAMPLE.COM',
+    ]));
+
+    [$row] = exported_rows($this, $this->event->id);
+
+    expect($row['Sessions'])
+        ->toBe('Day 1, Day 3')
+        ->and($row['Age'])
+        ->toBe('32')
+        ->and($row['Contact Email'])
+        ->toBe('test@example.com');
+});
+
+test('xlsx roster exports questionnaire columns safely with stable order and formula neutralization', function (): void {
+    EventFormField::create([
+        'organization_id' => $this->org->id,
+        'event_id' => $this->event->id,
+        'field_key' => 'notes',
+        'label' => 'Notes',
+        'field_type' => 'text',
+        'sort_order' => 6,
+    ]);
+
+    paid_attendee(checkout_with($this, [
+        't_shirt_size' => 'Large',
+        'dietary' => '=SUM(A1:A2)',
+    ]));
+
+    $response = Livewire::actingAs($this->admin)
+        ->test(DataExportCentral::class)
+        ->set('selectedEventId', $this->event->id)
+        ->instance()
+        ->exportAnalyticsXlsx();
+
+    $reader = \PhpOffice\PhpSpreadsheet\IOFactory::createReader('Xlsx');
+    $book = $reader->load($response->getFile()->getPathname());
+    $sheet = $book->getSheetByNameOrThrow('Attendee Roster');
+    $rows = $sheet->toArray(null, false, false);
+    $header = $rows[0];
+    $data = array_combine($header, $rows[1]);
+
+    $tshirtIndex = array_search('T-Shirt Size', $header, true);
+    $busIndex = array_search('Bus Route', $header, true);
+    $notesIndex = array_search('Notes', $header, true);
+
+    expect($tshirtIndex)
+        ->not
+        ->toBeFalse()
+        ->and($busIndex)
+        ->toBeGreaterThan($tshirtIndex)
+        ->and($notesIndex)
+        ->toBeGreaterThan($busIndex)
+        ->and($data['Dietary Requirements'])
+        ->toBe('=SUM(A1:A2)');
+
+    $cell = $sheet->getCell(
+        \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(
+            (int) array_search('Dietary Requirements', $header, true) + 1,
+        )
+            . '2',
+    );
+    expect($cell->getDataType())->toBe(\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+});
+
+test('buying multiple tickets persists questionnaire answers to each attendee', function (): void {
+    $component = Livewire::test(EventShow::class, ['org_slug' => 'grace-hub', 'event_slug' => 'leaders-summit'])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('quantity', 2)
+        ->set('customerName', 'Group Buyer')
+        ->set('customerEmail', 'group@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('subdivisionId', $this->zone->id)
+        ->set('customFieldResponses.t_shirt_size', 'Small');
+
+    $component = $component->checkoutAsShown()->assertHasNoErrors();
+    $order = Order::query()->where('reference', $component->get('orderReference'))->firstOrFail();
+
+    $attendees = app(OrderFulfillmentService::class)->fulfill($order, [
+        'reference' => $order->reference,
+        'status' => 'success',
+        'amount' => $order->gross_pesewas,
+        'currency' => 'GHS',
+        'channel' => 'mobile_money',
+        ...paystack_routing($order),
+    ])->attendees;
+
+    expect($attendees)
+        ->toHaveCount(2)
+        ->and($attendees[0]->answerFor('t_shirt_size'))
+        ->toBe('Small')
+        ->and($attendees[1]->answerFor('t_shirt_size'))
+        ->toBe('Small')
+        ->and($attendees[0]->custom_fields)
+        ->toBeArray()
+        ->and($attendees[1]->custom_fields)
+        ->toBeArray();
+});
+
+test('per-ticket questions render one grouped section per selected ticket', function (): void {
+    EventFormField::create([
+        'organization_id' => $this->org->id,
+        'event_id' => $this->event->id,
+        'field_key' => 'badge_name',
+        'label' => 'Badge Name',
+        'field_type' => 'text',
+        'scope' => 'attendee',
+        'is_required' => true,
+        'sort_order' => 6,
+    ]);
+
+    Livewire::test(EventShow::class, ['org_slug' => 'grace-hub', 'event_slug' => 'leaders-summit'])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('quantity', 2)
+        ->assertSee('Per-ticket Information')
+        ->assertSee('Ticket #1')
+        ->assertSee('Ticket #2')
+        ->assertSeeHtml('wire:model="customFieldResponses.badge_name__per_attendee.0"')
+        ->assertSeeHtml('wire:model="customFieldResponses.badge_name__per_attendee.1"');
+});
+
+test('per-ticket validation errors identify the ticket index', function (): void {
+    EventFormField::create([
+        'organization_id' => $this->org->id,
+        'event_id' => $this->event->id,
+        'field_key' => 'badge_name',
+        'label' => 'Badge Name',
+        'field_type' => 'text',
+        'scope' => 'attendee',
+        'is_required' => true,
+        'sort_order' => 6,
+    ]);
+
+    Livewire::test(EventShow::class, ['org_slug' => 'grace-hub', 'event_slug' => 'leaders-summit'])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('quantity', 2)
+        ->set('customerName', 'Group Buyer')
+        ->set('customerEmail', 'group@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('subdivisionId', $this->zone->id)
+        ->set('customFieldResponses.t_shirt_size', 'Large')
+        ->set('customFieldResponses.badge_name__per_attendee.0', 'Kofi Boateng')
+        ->checkoutAsShown()
+        ->assertHasErrors(['customFieldResponses.badge_name__per_attendee.1'])
+        ->assertHasNoErrors(['customFieldResponses.badge_name__per_attendee.0']);
+});
+
+test('buying multiple tickets stores each attendee scoped answer on its own pass', function (): void {
+    EventFormField::create([
+        'organization_id' => $this->org->id,
+        'event_id' => $this->event->id,
+        'field_key' => 'badge_name',
+        'label' => 'Badge Name',
+        'field_type' => 'text',
+        'scope' => 'attendee',
+        'is_required' => true,
+        'sort_order' => 6,
+    ]);
+
+    $component = Livewire::test(EventShow::class, ['org_slug' => 'grace-hub', 'event_slug' => 'leaders-summit'])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('quantity', 2)
+        ->set('customerName', 'Group Buyer')
+        ->set('customerEmail', 'group@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('subdivisionId', $this->zone->id)
+        ->set('customFieldResponses.t_shirt_size', 'Large')
+        ->set('customFieldResponses.badge_name__per_attendee.0', 'Kofi Boateng')
+        ->set('customFieldResponses.badge_name__per_attendee.1', 'Ama Mensah')
+        ->checkoutAsShown()
+        ->assertHasNoErrors();
+
+    $order = Order::query()->where('reference', $component->get('orderReference'))->firstOrFail();
+    $attendees = app(OrderFulfillmentService::class)->fulfill($order, [
+        'reference' => $order->reference,
+        'status' => 'success',
+        'amount' => $order->gross_pesewas,
+        'currency' => 'GHS',
+        'channel' => 'mobile_money',
+        ...paystack_routing($order),
+    ])->attendees;
+
+    expect($attendees)
+        ->toHaveCount(2)
+        ->and($attendees[0]->answerFor('badge_name'))
+        ->toBe('Kofi Boateng')
+        ->and($attendees[1]->answerFor('badge_name'))
+        ->toBe('Ama Mensah')
+        ->and($attendees[0]->answerFor('t_shirt_size'))
+        ->toBe('Large')
+        ->and($attendees[1]->answerFor('t_shirt_size'))
+        ->toBe('Large');
+});
+
+test('the xlsx roster shows each attendee their own scoped answer', function (): void {
+    EventFormField::create([
+        'organization_id' => $this->org->id,
+        'event_id' => $this->event->id,
+        'field_key' => 'badge_name',
+        'label' => 'Badge Name',
+        'field_type' => 'text',
+        'scope' => 'attendee',
+        'is_required' => true,
+        'sort_order' => 6,
+    ]);
+
+    $component = Livewire::test(EventShow::class, ['org_slug' => 'grace-hub', 'event_slug' => 'leaders-summit'])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('quantity', 2)
+        ->set('customerName', 'Group Buyer')
+        ->set('customerEmail', 'group@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('subdivisionId', $this->zone->id)
+        ->set('customFieldResponses.t_shirt_size', 'Large')
+        ->set('customFieldResponses.badge_name__per_attendee.0', 'Kofi Boateng')
+        ->set('customFieldResponses.badge_name__per_attendee.1', 'Ama Mensah')
+        ->checkoutAsShown()
+        ->assertHasNoErrors();
+
+    $order = Order::query()->where('reference', $component->get('orderReference'))->firstOrFail();
+
+    app(OrderFulfillmentService::class)->fulfill($order, [
+        'reference' => $order->reference,
+        'status' => 'success',
+        'amount' => $order->gross_pesewas,
+        'currency' => 'GHS',
+        'channel' => 'mobile_money',
+        ...paystack_routing($order),
+    ]);
+
+    $response = Livewire::actingAs($this->admin)
+        ->test(DataExportCentral::class)
+        ->set('selectedEventId', $this->event->id)
+        ->instance()
+        ->exportAnalyticsXlsx();
+
+    $reader = \PhpOffice\PhpSpreadsheet\IOFactory::createReader('Xlsx');
+    $book = $reader->load($response->getFile()->getPathname());
+    $sheet = $book->getSheetByNameOrThrow('Attendee Roster');
+    $rows = $sheet->toArray(null, false, false);
+    $header = $rows[0];
+    $byName = collect(array_slice($rows, 1))
+        ->map(static fn(array $row): array => array_combine($header, $row))
+        ->keyBy('Name');
+
+    expect($header)
+        ->toContain('Badge Name')
+        ->and($byName['Group Buyer #1']['Badge Name'])
+        ->toBe('Kofi Boateng')
+        ->and($byName['Group Buyer #2']['Badge Name'])
+        ->toBe('Ama Mensah')
+        ->and($byName['Group Buyer #1']['T-Shirt Size'])
+        ->toBe('Large')
+        ->and($byName['Group Buyer #2']['T-Shirt Size'])
+        ->toBe('Large');
 });

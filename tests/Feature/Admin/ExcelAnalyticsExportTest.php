@@ -167,14 +167,14 @@ test('the roster sheet is a styled, filterable table with every attendee and ans
         ->keyBy('Name');
 
     expect($header)
-        ->toContain('Name', 'Ticket Tier', 'Zone', 'Price Paid (GHS)', 'Status', 'Custom Field: Dietary Needs')
+        ->toContain('Name', 'Ticket Tier', 'Zone', 'Price Paid (GHS)', 'Status', 'Dietary Needs')
         ->and($byName)
         ->toHaveCount(3)
         ->and($byName['Ama Accra']['Zone'])
         ->toBe('Accra')
         ->and($byName['Ama Accra']['Status'])
         ->toBe('Checked-In')
-        ->and($byName['Ama Accra']['Custom Field: Dietary Needs'])
+        ->and($byName['Ama Accra']['Dietary Needs'])
         ->toBe('Vegan')
         ->and($byName['Ama Accra']['Price Paid (GHS)'])
         ->toEqual(150)

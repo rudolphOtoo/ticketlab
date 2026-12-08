@@ -95,11 +95,11 @@ test('the attendee export writes a header row, one row per attendee and question
     );
 
     expect($rows)->toHaveCount(2);
-    expect($rows[0])->toContain('Attendee ID', 'Name', 'Email', 'Custom Field: Dietary Needs');
+    expect($rows[0])->toContain('Attendee ID', 'Name', 'Email', 'Dietary Needs');
 
     $row = array_combine($rows[0], $rows[1]);
 
-    expect($row['Name'])->toBe('Akosua Boateng, Jr.')->and($row['Custom Field: Dietary Needs'])->toBe('Vegetarian');
+    expect($row['Name'])->toBe('Akosua Boateng, Jr.')->and($row['Dietary Needs'])->toBe('Vegetarian');
 });
 
 test('the attendee export parses modern nested questionnaire custom fields without duplicating labels', function (): void {
@@ -123,7 +123,7 @@ test('the attendee export parses modern nested questionnaire custom fields witho
     expect($rows)->toHaveCount(2);
     $row = array_combine($rows[0], $rows[1]);
 
-    expect($row['Name'])->toBe('Kofi Annan')->and($row['Custom Field: Dietary Needs'])->toBe('Gluten-Free');
+    expect($row['Name'])->toBe('Kofi Annan')->and($row['Dietary Needs'])->toBe('Gluten-Free');
 });
 
 test('csv exports neutralise spreadsheet formulas typed by the public', function (): void {
@@ -142,7 +142,7 @@ test('csv exports neutralise spreadsheet formulas typed by the public', function
 
     expect($row['Name'])
         ->toBe('\'=HYPERLINK("http://evil.test","Click")')
-        ->and($row['Custom Field: Dietary Needs'])
+        ->and($row['Dietary Needs'])
         ->toBe("'@SUM(A1:A9)");
 
     $roster = csv_rows(Livewire::actingAs($this->admin)->test(AttendeeRoster::class)->instance()->exportCsv());
