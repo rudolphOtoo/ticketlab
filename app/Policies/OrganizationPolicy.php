@@ -18,5 +18,4 @@ final class OrganizationPolicy
     {
         return $user->isSuperAdmin();
     }
-
 }

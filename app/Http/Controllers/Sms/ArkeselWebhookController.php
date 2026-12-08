@@ -164,7 +164,7 @@ class ArkeselWebhookController extends Controller
         } else {
             // Platform callback only touches attendees of organisations that use the
             // platform Arkesel account, mirroring the delivery-status lookup above.
-            $query->whereHas('organization', static fn (Builder $q) => $q->where('sms_uses_platform', true));
+            $query->whereHas('organization', static fn(Builder $q) => $q->where('sms_uses_platform', true));
         }
 
         $optedOut = 0;
