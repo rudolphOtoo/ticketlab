@@ -30,6 +30,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -62,10 +63,20 @@ class BroadcastHub extends Component
 
     public ?string $flashMessage = null;
 
+    /** Server-owned disclosure state so Livewire morphs and polls cannot clobber a user-opened card. */
+    #[Locked]
+    public bool $smsSettingsExpanded = false;
+
     public function mount(): void
     {
-        $this->actor();
+        $actor = $this->actor();
         $this->initializeSmsSettings();
+        $this->smsSettingsExpanded = $this->smsSettingsShouldAutoOpen($this->organization(), $actor);
+    }
+
+    public function toggleSmsSettings(): void
+    {
+        $this->smsSettingsExpanded = !$this->smsSettingsExpanded;
     }
 
     public function send(): void
@@ -544,6 +555,49 @@ class BroadcastHub extends Component
     }
 
     /**
+     * Whether the provider card is shown at all: org-wide admins see it read-only while locked; zone staff never do.
+     */
+    private function smsSettingsVisibleFor(?Organization $organization, User $actor): bool
+    {
+        if ($organization === null) {
+            return false;
+        }
+
+        return (
+            $organization->canManageSmsConfig($actor)
+            || $actor->subdivision_id === null
+            && $actor->organization_id === $organization->id
+            && in_array($actor->role, User::ADMIN_ROLES, true)
+        );
+    }
+
+    /**
+     * Auto-expand only on first render while a custom account is incomplete or unverified.
+     */
+    private function smsSettingsShouldAutoOpen(?Organization $organization, User $actor): bool
+    {
+        if (
+            $organization === null
+            || !$this->smsSettingsVisibleFor($organization, $actor)
+            || $organization->sms_uses_platform
+        ) {
+            return false;
+        }
+
+        $config = ArkeselConfig::forOrganization($organization);
+
+        return !$organization->isSmsVerified() || $config->configurationError !== null;
+    }
+
+    /**
+     * A successful Save & Verify folds the card away; failed verification keeps it open for the error.
+     */
+    protected function afterSmsSettingsVerified(): void
+    {
+        $this->smsSettingsExpanded = false;
+    }
+
+    /**
      * One-line provider status for the settings card header: [label, badge tone].
      *
      * @return array{0: string, 1: string}
@@ -595,22 +649,9 @@ class BroadcastHub extends Component
             : $this->targetRecipients($actor, $event);
         $organization = Organization::query()->find((int) $actor->organization_id);
         $canManageSms = $organization?->canManageSmsConfig($actor) ?? false;
-        // Org-wide admins still see the card read-only while locked; zone-scoped staff never do.
-        $smsSettingsVisible =
-            $organization !== null
-            && (
-                $canManageSms
-                || $actor->subdivision_id === null
-                && $actor->organization_id === $organization->id
-                && in_array($actor->role, User::ADMIN_ROLES, true)
-            );
+        $smsSettingsVisible = $this->smsSettingsVisibleFor($organization, $actor);
 
         $smsConfig = ArkeselConfig::forOrganization($organization);
-        // Surface custom credentials that still need work, then fold the card away once they check out.
-        $smsSettingsAutoOpen =
-            $smsSettingsVisible
-            && !$organization->sms_uses_platform
-            && (!$organization->isSmsVerified() || $smsConfig->configurationError !== null);
         [$smsSettingsStatus, $smsStatusTone] = $this->smsSettingsBadge($organization, $smsConfig, $smsSettingsVisible);
         $smsSummary = SmsSegmenter::summarize($this->smsBody);
         $smsPreviewValues = $this->smsPreviewValues($actor, $event);
@@ -648,7 +689,6 @@ class BroadcastHub extends Component
             'organization' => $organization,
             'canManageSms' => $canManageSms,
             'smsSettingsVisible' => $smsSettingsVisible,
-            'smsSettingsAutoOpen' => $smsSettingsAutoOpen,
             'smsSettingsStatus' => $smsSettingsStatus,
             'smsStatusTone' => $smsStatusTone,
             'ticketTypes' => $ticketTypes,
