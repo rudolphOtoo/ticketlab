@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Livewire\Admin\DataExportCentral;
+use App\Livewire\Admin\EventCustomizer;
 use App\Livewire\Public\EventShow;
 use App\Models\Attendee;
 use App\Models\Event;
@@ -204,6 +205,47 @@ test('an untouched optional confirmation box stays unanswered instead of storing
     $attendee = paid_attendee($checkout);
 
     expect($attendee->answerFor('photo_consent'))->toBeNull();
+});
+
+test('renaming a question key carries its stored answers to the new key', function (): void {
+    $checkout = checkout_with($this, ['t_shirt_size' => 'Large', 'dietary' => 'Vegan'])->assertHasNoErrors();
+    $attendee = paid_attendee($checkout);
+
+    $field = EventFormField::query()
+        ->where('event_id', $this->event->id)
+        ->where('field_key', 't_shirt_size')
+        ->firstOrFail();
+
+    Livewire::actingAs($this->admin)
+        ->test(EventCustomizer::class, ['eventId' => $this->event->id])
+        ->call('editField', $field->id)
+        ->set('field_key', 'tee_size')
+        ->call('saveField')
+        ->assertHasNoErrors();
+
+    $order = Order::query()->where('reference', $checkout->get('orderReference'))->firstOrFail();
+
+    expect($order->metadata['custom_fields'])
+        ->toHaveKey('tee_size')
+        ->not->toHaveKey('t_shirt_size')->and($order->metadata['custom_fields']['tee_size']['value'])->toBe(
+            'Large',
+        )->and($order->metadata['custom_fields']['tee_size']['key'])->toBe('tee_size')->and(
+            $order->metadata['custom_fields'],
+        )->toHaveKey('dietary')->and($order->metadata['form_responses']['tee_size'])->toBe('Large')->and(
+            $order->metadata['form_responses'],
+        )
+        ->not->toHaveKey('t_shirt_size')->and($order->metadata['attendee_custom_fields'][0])->toHaveKey('tee_size')
+        ->not->toHaveKey('t_shirt_size');
+
+    expect($attendee->fresh()->answerFor('tee_size'))
+        ->toBe('Large')
+        ->and($attendee->fresh()->answerFor('t_shirt_size'))
+        ->toBeNull();
+
+    // The export reads the live key, so the renamed answers land in the same column as before.
+    [$row] = exported_rows($this, $this->event->id);
+
+    expect($row['T-Shirt Size'])->toBe('Large');
 });
 
 test('the attendee csv unrolls each question into its own column with the plain answer', function (): void {
