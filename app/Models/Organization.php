@@ -35,6 +35,9 @@ use Illuminate\Support\Str;
  * @property bool $sms_uses_platform
  * @property string|null $sms_sender_id
  * @property string|null $sms_api_key
+ * @property string|null $sms_verified_key
+ * @property CarbonImmutable|null $sms_verified_at
+ * @property string|null $sms_webhook_secret
  * @property bool $sms_locked
  * @property CarbonImmutable|null $sms_locked_at
  * @property int|null $sms_locked_by
@@ -44,6 +47,7 @@ use Illuminate\Support\Str;
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read User|null $paystackLocker
+ * @property-read User|null $smsLocker
  */
 class Organization extends Model
 {
@@ -118,6 +122,7 @@ class Organization extends Model
     protected $hidden = [
         'paystack_secret_key',
         'sms_api_key',
+        'sms_webhook_secret',
     ];
 
     protected function casts(): array
@@ -133,6 +138,8 @@ class Organization extends Model
             'paystack_verified_at' => 'datetime',
             'sms_uses_platform' => 'boolean',
             'sms_api_key' => 'encrypted',
+            'sms_verified_at' => 'datetime',
+            'sms_webhook_secret' => 'encrypted',
             'sms_locked' => 'boolean',
             'sms_locked_at' => 'datetime',
             'sms_daily_limit' => 'integer',
@@ -214,32 +221,115 @@ class Organization extends Model
         return $prefix . str_repeat('•', Str::length($body) - 4) . Str::substr($body, -4);
     }
 
+    /**
+     * True when this organisation sends SMS through its own Arkesel account rather than the platform's.
+     */
+    public function usesOwnArkesel(): bool
+    {
+        return !$this->sms_uses_platform && filled($this->sms_api_key);
+    }
+
     public function isSmsLocked(): bool
     {
         return (bool) $this->sms_locked;
+    }
+
+    public function effectiveSmsApiKey(): string
+    {
+        if ($this->usesOwnArkesel()) {
+            return trim((string) $this->sms_api_key);
+        }
+
+        return trim((string) config('sms.arkesel.api_key', ''));
     }
 
     public function effectiveSmsSenderId(): string
     {
         $sender = is_string($this->sms_sender_id) ? trim($this->sms_sender_id) : '';
 
-        return $sender !== ''
-            ? $sender
-            : trim((string) config('sms.arkesel.sender_id', config('sms.sender_id', 'TicketLab')));
+        if ($sender !== '') {
+            return $sender;
+        }
+
+        if (!$this->sms_uses_platform) {
+            return '';
+        }
+
+        return trim((string) config('sms.arkesel.sender_id', config('sms.sender_id', 'TicketLab')));
+    }
+
+    public function effectiveSmsWebhookSecret(): string
+    {
+        if (!$this->sms_uses_platform) {
+            return trim((string) $this->sms_webhook_secret);
+        }
+
+        return trim((string) config('sms.arkesel.webhook_secret', ''));
     }
 
     public function maskedSmsApiKey(): ?string
     {
-        $key = trim((string) $this->sms_api_key);
-        if ($key === '') {
+        return self::maskSecret((string) $this->sms_api_key);
+    }
+
+    public function maskedSmsWebhookSecret(): ?string
+    {
+        return self::maskSecret((string) $this->sms_webhook_secret);
+    }
+
+    /**
+     * Stable SHA-256 fingerprint of the organisation's Arkesel API key and Sender ID.
+     * Editing either value invalidates prior verification until re-verified.
+     */
+    public function computeSmsKeyFingerprint(
+        #[\SensitiveParameter]
+        ?string $apiKey = null,
+        ?string $senderId = null,
+    ): ?string {
+        $key = trim($apiKey ?? (string) $this->sms_api_key);
+        $sender = trim($senderId ?? (string) $this->sms_sender_id);
+
+        if ($key === '' || $sender === '') {
             return null;
         }
 
-        if (Str::length($key) <= 8) {
+        return hash('sha256', $key . '|' . $sender);
+    }
+
+    public function isSmsVerified(): bool
+    {
+        if ($this->sms_uses_platform) {
+            return false;
+        }
+
+        $fingerprint = $this->computeSmsKeyFingerprint();
+
+        return (
+            $fingerprint !== null
+            && is_string($this->sms_verified_key)
+            && hash_equals($this->sms_verified_key, $fingerprint)
+        );
+    }
+
+    public function smsWebhookUrl(): string
+    {
+        return $this->sms_uses_platform
+            ? url('/api/sms/arkesel/callback')
+            : url('/api/sms/arkesel/callback/' . $this->slug);
+    }
+
+    private static function maskSecret(string $raw): ?string
+    {
+        $secret = trim($raw);
+        if ($secret === '') {
+            return null;
+        }
+
+        if (Str::length($secret) <= 8) {
             return str_repeat('•', 12);
         }
 
-        return str_repeat('•', Str::length($key) - 4) . Str::substr($key, -4);
+        return str_repeat('•', Str::length($secret) - 4) . Str::substr($secret, -4);
     }
 
     public function canManageSmsConfig(User $user): bool
@@ -331,6 +421,14 @@ class Organization extends Model
     public function paystackLocker(): BelongsTo
     {
         return $this->belongsTo(User::class, 'paystack_locked_by');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function smsLocker(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'sms_locked_by');
     }
 
     /**

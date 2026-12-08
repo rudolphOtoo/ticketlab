@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin;
 
+use App\Livewire\Admin\Concerns\ManagesSmsSettings;
 use App\Models\Attendee;
 use App\Models\AuditLog;
 use App\Models\Broadcast;
 use App\Models\Event;
 use App\Models\EventZone;
+use App\Models\Organization;
 use App\Models\Subdivision;
 use App\Models\TicketType;
 use App\Models\User;
@@ -35,6 +37,8 @@ use Livewire\Component;
 #[Title('Broadcast Hub')]
 class BroadcastHub extends Component
 {
+    use ManagesSmsSettings;
+
     public const int HOURLY_LIMIT = 10;
     public const int TEST_SMS_HOURLY_LIMIT = 5;
 
@@ -61,6 +65,7 @@ class BroadcastHub extends Component
     public function mount(): void
     {
         $this->actor();
+        $this->initializeSmsSettings();
     }
 
     public function send(): void
@@ -92,10 +97,19 @@ class BroadcastHub extends Component
             ]);
         }
 
-        if ($this->wantsSms() && $smsCount === 0) {
-            throw ValidationException::withMessages([
-                'smsBody' => 'No ticket holders with a valid Ghana mobile number match this audience.',
-            ]);
+        if ($this->wantsSms()) {
+            if ($smsCount === 0) {
+                throw ValidationException::withMessages([
+                    'smsBody' => 'No ticket holders with a valid Ghana mobile number match this audience.',
+                ]);
+            }
+
+            $smsConfig = ArkeselConfig::forOrganization($actor->organization);
+            if ($smsConfig->configurationError !== null || !$smsConfig->isPlatform && !$smsConfig->isConfigured()) {
+                throw ValidationException::withMessages([
+                    'smsBody' => $smsConfig->configurationError ?? 'Custom Arkesel SMS credentials are incomplete.',
+                ]);
+            }
         }
 
         RateLimiter::hit($limiterKey, 3600);
@@ -152,7 +166,13 @@ class BroadcastHub extends Component
             ]);
         }
 
-        $config = ArkeselConfig::resolve($actor->organization);
+        $config = ArkeselConfig::forOrganization($actor->organization);
+        if ($config->configurationError !== null || !$config->isPlatform && !$config->isConfigured()) {
+            throw ValidationException::withMessages([
+                'testPhone' => $config->configurationError ?? 'Custom Arkesel SMS credentials are incomplete.',
+            ]);
+        }
+
         $message = MessageTemplate::render($this->smsBody, $this->smsPreviewValues($actor, $event));
         $result = $client->send($config, $message, [$phone]);
 
@@ -172,7 +192,9 @@ class BroadcastHub extends Component
             'subject_id' => $event !== null ? $event->id : 0,
             'details' => [
                 'phone_masked' => substr($phone, 0, 5) . '****' . substr($phone, -2),
-                'sender_id' => $actor->organization?->effectiveSmsSenderId(),
+                'sender_id' => $config->senderId !== ''
+                    ? $config->senderId
+                    : $actor->organization?->effectiveSmsSenderId(),
             ],
         ]);
 
@@ -321,6 +343,21 @@ class BroadcastHub extends Component
         }
 
         return $user;
+    }
+
+    private function organization(): Organization
+    {
+        return Organization::query()->findOrFail((int) $this->actor()->organization_id);
+    }
+
+    protected function smsSettingsOrganization(): Organization
+    {
+        return $this->organization();
+    }
+
+    protected function smsSettingsActor(): User
+    {
+        return $this->actor();
     }
 
     private function event(User $actor): ?Event
@@ -506,6 +543,40 @@ class BroadcastHub extends Component
             )->orWhereHas('sender', static fn(Builder $sender) => $sender->where('subdivision_id', $zoneId))));
     }
 
+    /**
+     * One-line provider status for the settings card header: [label, badge tone].
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function smsSettingsBadge(?Organization $organization, ArkeselConfig $config, bool $visible): array
+    {
+        if ($organization === null || !$visible) {
+            return ['', 'zinc'];
+        }
+
+        if ($organization->isSmsLocked()) {
+            return ['Locked by Platform', 'zinc'];
+        }
+
+        if ($organization->sms_uses_platform) {
+            if ($config->configurationError !== null) {
+                return ['Action Needed: Incomplete', 'amber'];
+            }
+
+            $sender = $config->senderId !== '' ? $config->senderId : 'not set';
+
+            return ["Platform SMS: {$sender}", 'emerald'];
+        }
+
+        $sender = $config->senderId !== '' ? $config->senderId : 'No sender ID';
+
+        if ($config->configurationError === null && $organization->isSmsVerified()) {
+            return ["Own Arkesel: {$sender} · Verified", 'emerald'];
+        }
+
+        return ['Action Needed: ' . ($config->configurationError !== null ? 'Incomplete' : 'Unverified'), 'amber'];
+    }
+
     public function render(): View
     {
         $actor = $this->actor();
@@ -522,7 +593,25 @@ class BroadcastHub extends Component
         $preview = $event === null
             ? ['email' => collect(), 'sms' => collect(), 'smsSkipped' => 0, 'invalidPhones' => 0, 'all' => collect()]
             : $this->targetRecipients($actor, $event);
-        $smsConfig = ArkeselConfig::resolve($actor->organization);
+        $organization = Organization::query()->find((int) $actor->organization_id);
+        $canManageSms = $organization?->canManageSmsConfig($actor) ?? false;
+        // Org-wide admins still see the card read-only while locked; zone-scoped staff never do.
+        $smsSettingsVisible =
+            $organization !== null
+            && (
+                $canManageSms
+                || $actor->subdivision_id === null
+                && $actor->organization_id === $organization->id
+                && in_array($actor->role, User::ADMIN_ROLES, true)
+            );
+
+        $smsConfig = ArkeselConfig::forOrganization($organization);
+        // Surface custom credentials that still need work, then fold the card away once they check out.
+        $smsSettingsAutoOpen =
+            $smsSettingsVisible
+            && !$organization->sms_uses_platform
+            && (!$organization->isSmsVerified() || $smsConfig->configurationError !== null);
+        [$smsSettingsStatus, $smsStatusTone] = $this->smsSettingsBadge($organization, $smsConfig, $smsSettingsVisible);
         $smsSummary = SmsSegmenter::summarize($this->smsBody);
         $smsPreviewValues = $this->smsPreviewValues($actor, $event);
         $smsPreviewMessage = MessageTemplate::render($this->smsBody, $smsPreviewValues);
@@ -551,8 +640,17 @@ class BroadcastHub extends Component
             'smsPreviewMessage' => $smsPreviewMessage,
             'smsPreviewValues' => $smsPreviewValues,
             'smsRenderedSummary' => $smsRenderedSummary,
-            'senderId' => $smsConfig->senderId,
+            'senderId' => $smsConfig->senderId !== '' ? $smsConfig->senderId : '—',
             'smsConfigured' => $smsConfig->isConfigured(),
+            'smsIsPlatform' => $smsConfig->isPlatform,
+            'smsIsVerified' => $smsConfig->isVerified,
+            'smsConfigError' => $smsConfig->configurationError,
+            'organization' => $organization,
+            'canManageSms' => $canManageSms,
+            'smsSettingsVisible' => $smsSettingsVisible,
+            'smsSettingsAutoOpen' => $smsSettingsAutoOpen,
+            'smsSettingsStatus' => $smsSettingsStatus,
+            'smsStatusTone' => $smsStatusTone,
             'ticketTypes' => $ticketTypes,
             'zones' => $zones,
             'isZoneBound' => $actor->subdivision_id !== null,

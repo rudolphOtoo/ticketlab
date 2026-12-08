@@ -66,8 +66,21 @@ class SendBroadcastSmsChunk implements ShouldQueue
             return;
         }
 
-        $config = ArkeselConfig::resolve($broadcast->organization);
-        $callbackUrl = route('public.sms.arkesel.callback');
+        $config = ArkeselConfig::forOrganization($broadcast->organization);
+        if ($config->configurationError !== null) {
+            foreach ($deliveries as $delivery) {
+                $delivery->forceFill([
+                    'status' => BroadcastDelivery::STATUS_FAILED,
+                    'error' => mb_substr($config->configurationError, 0, 500),
+                ])->save();
+            }
+
+            return;
+        }
+
+        $callbackUrl = $config->isPlatform
+            ? ($config->callbackUrl() !== '' ? $config->callbackUrl() : route('public.sms.arkesel.callback'))
+            : route('public.sms.arkesel.callback.organization', ['organization' => $broadcast->organization->slug]);
 
         $claimedIds = [];
         foreach ($deliveries as $delivery) {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Sms\Drivers;
 
+use App\Models\Organization;
 use App\Services\Sms\Arkesel\ArkeselClient;
 use App\Services\Sms\Arkesel\ArkeselConfig;
 use App\Services\Sms\Contracts\SmsGatewayInterface;
@@ -22,7 +23,7 @@ final class ArkeselSmsGateway implements SmsGatewayInterface
             return false;
         }
 
-        $config = ArkeselConfig::resolve(null);
+        $config = ArkeselConfig::forOrganization($this->resolveOrganization($context));
         $normalized = PhoneNumber::normalize($to);
 
         if ($normalized === null || !$config->isConfigured()) {
@@ -36,8 +37,24 @@ final class ArkeselSmsGateway implements SmsGatewayInterface
 
     public function isEnabled(): bool
     {
-        $config = ArkeselConfig::resolve(null);
+        return $this->enabled;
+    }
 
-        return $this->enabled && $config->isConfigured();
+    /**
+     * @param array<string, mixed> $context
+     */
+    private function resolveOrganization(array $context): ?Organization
+    {
+        $organization = $context['organization'] ?? null;
+        if ($organization instanceof Organization) {
+            return $organization;
+        }
+
+        $organizationId = $context['organization_id'] ?? null;
+        if (is_numeric($organizationId)) {
+            return Organization::query()->find((int) $organizationId);
+        }
+
+        return null;
     }
 }

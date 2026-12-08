@@ -17,6 +17,32 @@
         </div>
     @endif
 
+    @if ($smsSettingsVisible)
+        <details
+            class="group rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-xs"
+            data-sms-provider-card
+            data-sms-auto-open="{{ $smsSettingsAutoOpen ? 'true' : 'false' }}"
+            @if ($smsSettingsAutoOpen) open @endif
+        >
+            <summary class="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+                <div class="min-w-0">
+                    <h2 class="text-sm font-bold">SMS Provider &amp; Sender ID</h2>
+                    <p class="mt-0.5 text-[11px] text-[var(--text-secondary)]">Choose the Arkesel account that sends broadcasts and ticket SMS.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <x-ui.badge :color="$smsStatusTone" variant="outline" pill size="sm" data-sms-status>{{ $smsSettingsStatus }}</x-ui.badge>
+                    <span class="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[11px] font-semibold" data-sms-manage>
+                        <span class="group-open:hidden">Configure</span>
+                        <span class="hidden group-open:inline">Close</span>
+                    </span>
+                </div>
+            </summary>
+            <div class="border-t border-[var(--border-hairline)] p-5">
+                @include('livewire.admin.partials.sms-settings')
+            </div>
+        </details>
+    @endif
+
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-5">
         <form wire:submit="send" class="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs lg:col-span-2">
             <h2 class="text-sm font-bold">Compose</h2>
@@ -74,8 +100,27 @@
                 <p>Email recipients: <span class="font-semibold text-[var(--text-primary)]">{{ number_format($recipientCount) }}</span></p>
                 <p>SMS recipients (valid Ghana mobile): <span class="font-semibold text-[var(--text-primary)]">{{ number_format($smsRecipientCount) }}</span></p>
                 <p>SMS skipped/missing/invalid: <span class="font-semibold text-[var(--text-primary)]">{{ number_format($smsSkippedCount) }}</span></p>
-                <p>SMS sender ID: <span class="font-mono text-[var(--text-primary)]">{{ $senderId }}</span> @unless($smsConfigured)<span class="text-amber-600">(not configured)</span>@endunless</p>
+                <p data-sms-provider-indicator>
+                    Sending via:
+                    <span class="font-semibold text-[var(--text-primary)]">
+                        {{ $smsIsPlatform ? "Platform Arkesel ({$senderId})" : "Organization Arkesel ({$senderId})" }}
+                    </span>
+                    @if (!$smsIsPlatform && $smsIsVerified)
+                        <span class="ml-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">Verified</span>
+                    @endif
+                    @unless ($smsConfigured)
+                        <span class="text-amber-600">(not configured)</span>
+                    @endunless
+                </p>
             </div>
+            @if ($channel !== 'email' && $smsConfigError !== null)
+                <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200" data-sms-config-blocker>
+                    <p class="font-semibold">{{ $smsConfigError }}</p>
+                    @if ($smsSettingsVisible)
+                        <p class="mt-1 font-semibold">Update “SMS Provider &amp; Sender ID” above to fix this.</p>
+                    @endif
+                </div>
+            @endif
             @error('audience') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
 
             @if ($channel !== 'sms')
@@ -134,7 +179,7 @@
                 type="submit"
                 wire:loading.attr="disabled"
                 wire:confirm="Queue this {{ $channel }} broadcast? Email: {{ $recipientCount }}. SMS: {{ $smsRecipientCount }} ({{ $smsSkippedCount }} skipped)."
-                @disabled($event === null || ($channel === 'email' && $recipientCount === 0) || ($channel === 'sms' && $smsRecipientCount === 0) || ($channel === 'both' && $recipientCount === 0 && $smsRecipientCount === 0))
+                @disabled($event === null || ($channel === 'email' && $recipientCount === 0) || ($channel === 'sms' && ($smsRecipientCount === 0 || $smsConfigError !== null)) || ($channel === 'both' && (($recipientCount === 0 && $smsRecipientCount === 0) || $smsConfigError !== null)))
                 class="w-full cursor-pointer rounded-xl bg-[var(--color-primary)] px-5 py-2.5 text-xs font-semibold text-[var(--color-primary-fg)] shadow-xs press-scale disabled:cursor-not-allowed disabled:opacity-50"
             >
                 Queue Broadcast

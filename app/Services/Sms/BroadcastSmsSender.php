@@ -7,9 +7,11 @@ namespace App\Services\Sms;
 use App\Jobs\SendBroadcastSmsChunk;
 use App\Models\Broadcast;
 use App\Models\BroadcastDelivery;
+use App\Services\Sms\Arkesel\ArkeselConfig;
 use App\Support\PhoneNumber;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Bus;
+use RuntimeException;
 
 final readonly class BroadcastSmsSender
 {
@@ -20,6 +22,11 @@ final readonly class BroadcastSmsSender
      */
     public function queue(Broadcast $broadcast, Collection $recipients): BroadcastSmsPlan
     {
+        $broadcast->loadMissing('organization');
+        $config = ArkeselConfig::forOrganization($broadcast->organization);
+        if ($config->configurationError !== null) {
+            throw new RuntimeException($config->configurationError);
+        }
         $seen = [];
         $deliveries = [];
         $skipped = 0;

@@ -42,6 +42,19 @@ Route::match(['get', 'post'], 'api/sms/arkesel/callback', [ArkeselWebhookControl
     ->middleware('throttle:300,1')
     ->withoutMiddleware([ValidateCsrfToken::class]);
 
+// Organisations using their own Arkesel account use this org-scoped callback URL.
+Route::match(
+    ['get', 'post'],
+    'api/sms/arkesel/callback/{organization:slug}',
+    [
+        ArkeselWebhookController::class,
+        'handleForOrganization',
+    ],
+)
+    ->name('public.sms.arkesel.callback.organization')
+    ->middleware('throttle:300,1')
+    ->withoutMiddleware([ValidateCsrfToken::class]);
+
 Route::get('events', EventDirectory::class)->name('public.events.index');
 
 Route::get('tickets/{order:reference}', TicketShow::class)->name('public.tickets.show')->middleware('throttle:60,1');
