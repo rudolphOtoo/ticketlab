@@ -192,6 +192,20 @@ test('submitted answers are stored on the order and on the issued pass', functio
         ->toBeTrue();
 });
 
+test('an untouched optional confirmation box stays unanswered instead of storing false', function (): void {
+    $checkout = checkout_with($this, ['t_shirt_size' => 'Large'])->assertHasNoErrors();
+
+    $order = Order::query()->where('reference', $checkout->get('orderReference'))->firstOrFail();
+
+    expect(collect($order->metadata['custom_fields'] ?? [])->pluck('key')->all())
+        ->toContain('t_shirt_size')
+        ->not->toContain('photo_consent');
+
+    $attendee = paid_attendee($checkout);
+
+    expect($attendee->answerFor('photo_consent'))->toBeNull();
+});
+
 test('the attendee csv unrolls each question into its own column with the plain answer', function (): void {
     paid_attendee(checkout_with($this, [
         't_shirt_size' => 'Large',
