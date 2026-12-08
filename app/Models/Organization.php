@@ -98,6 +98,8 @@ class Organization extends Model
     protected $fillable = [
         'name',
         'slug',
+        'status',
+        'status_changed_at',
         'logo_url',
         'subdivision_label',
         'settings',
