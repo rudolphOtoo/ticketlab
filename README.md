@@ -43,8 +43,9 @@ that word. For each event:
 ## Payments (Paystack)
 
 - Every paid order is **split to its zone's own Paystack subaccount**. The split is always on, and nothing falls back
-  to the platform account. Paystack's fee is borne by the main account (`bearer: account`), and the buyer pays it on
-  top, so **the zone receives exactly the ticket price**. There is no platform fee at present.
+  to the platform account. Paystack's fee is borne by the zone (`bearer: subaccount`); the buyer pays it on top, so the
+  zone receives the ticket price minus Paystack's fee. The main account keeps only the platform service fee, which is
+  set per organisation by a super admin (zero when the organisation uses its own Paystack account).
 - A zone's subaccount code is **verified with Paystack when it is saved**, and the result is stored on the zone. Checkout
   reads only the stored result and never calls Paystack's subaccount API. `payouts:recheck-subaccounts` re-checks every
   code daily: if Paystack rejects a code, that zone's sales pause and its organisation admins are emailed; if Paystack
