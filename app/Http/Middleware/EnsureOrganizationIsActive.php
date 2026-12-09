@@ -25,7 +25,7 @@ class EnsureOrganizationIsActive
         $user = $request->user();
         $organization = $user instanceof User && $user->organization_id !== null ? $user->organization : null;
 
-        if ($organization === null || $organization->isActive()) {
+        if ($organization === null || $organization->isActive() || $organization->status->isPending()) {
             return $next($request);
         }
 
