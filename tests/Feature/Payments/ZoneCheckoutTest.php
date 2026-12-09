@@ -65,9 +65,9 @@ test('a Kumasi purchase is split to the Kumasi subaccount, which receives exactl
         fn(Request $request): bool => (
             str_ends_with($request->url(), '/transaction/initialize')
             && $request['subaccount'] === $this->kumasi->paystack_subaccount_code
-            && $request['bearer'] === 'account'
-            // The main account keeps only the processing fee; Kumasi gets the full GHS 100.
-            && ($request['amount'] - $request['transaction_charge']) === PaystackFeeCalculator::toPesewas(100)
+            && $request['bearer'] === 'subaccount'
+            // Design B: the zone bears Paystack's fee; the main account keeps only the platform fee (none here).
+            && $request['transaction_charge'] === 0
         ),
     );
 });
@@ -284,13 +284,11 @@ test('in the split payload the main account bears the Paystack fee and the zone 
 
     expect($payload['subaccount'])
         ->toBe($this->kumasi->paystack_subaccount_code)
-        // "account" = the main (platform) account bears Paystack's fee, out of its transaction_charge.
+        // Design B: the zone bears Paystack's fee; the main account keeps only the platform fee (none here).
         ->and($payload['bearer'])
-        ->toBe('account')
-        ->and($payload['amount'] - $payload['transaction_charge'])
-        ->toBe($ticketPrice)
+        ->toBe('subaccount')
         ->and($payload['transaction_charge'])
-        ->toBe($payload['amount'] - $ticketPrice);
+        ->toBe(0);
 });
 
 test('an order created before zones were required still confirms and issues its pass when the webhook arrives late', function (?array $subaccountField): void {

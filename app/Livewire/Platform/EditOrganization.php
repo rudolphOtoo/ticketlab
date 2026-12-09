@@ -71,6 +71,9 @@ class EditOrganization extends Component
 
     public bool $paystackLocked = false;
 
+    /** Super-admin only: flat service fee (GHS per ticket) kept by the main Paystack account. */
+    public string $serviceFee = '0';
+
     public bool $smsUsesPlatform = true;
 
     /** Ephemeral: typed only to add or rotate the Arkesel API key, then cleared from the component. */
@@ -114,6 +117,7 @@ class EditOrganization extends Component
         $this->paystackUsesPlatform = $organization->paystack_uses_platform;
         $this->paystackPublicKey = (string) $organization->paystack_public_key;
         $this->paystackLocked = $organization->paystack_locked;
+        $this->serviceFee = (string) ($organization->settings['platform_fee'] ?? 0);
         $this->smsUsesPlatform = $organization->sms_uses_platform;
         $this->smsSenderId = $organization->sms_sender_id ?? '';
         $this->smsLocked = $organization->sms_locked;
@@ -195,9 +199,39 @@ class EditOrganization extends Component
         $this->paystackSecretKey = '';
         $this->paystackPublicKey = (string) $organization->paystack_public_key;
         $this->paystackUsesPlatform = $organization->paystack_uses_platform;
+        $this->serviceFee = (string) ($organization->settings['platform_fee'] ?? 0);
         $this->flashMessage = $organization->paystack_uses_platform
             ? 'Paystack settings now use the platform account. Re-verify each zone before selling paid tickets.'
             : "{$organization->name}'s Paystack account was saved. Re-verify each zone before selling paid tickets.";
+    }
+
+    public function saveServiceFee(): void
+    {
+        $actor = self::superAdmin();
+        $organization = $this->organization();
+
+        $this->validate([
+            'serviceFee' => ['required', 'numeric', 'min:0', 'max:9999.99'],
+        ]);
+
+        // An organisation on its own Paystack account never keeps a platform service fee.
+        $value = $organization->usesOwnPaystack() ? 0.0 : (float) $this->serviceFee;
+
+        $before = $organization->settings['platform_fee'] ?? null;
+
+        $organization->forceFill([
+            'settings' => [
+                ...($organization->settings ?? []),
+                'platform_fee' => $value,
+            ],
+        ])->save();
+
+        $this->serviceFee = (string) $value;
+        $this->audit($actor, 'organization.service_fee_updated', [
+            'before' => $before,
+            'after' => $value,
+        ]);
+        $this->flashMessage = 'Service fee saved.';
     }
 
     public function togglePaystackLock(OrganizationPaystackManager $manager): void
