@@ -70,7 +70,7 @@
 
     @if ($isModalOpen)
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-            <div class="w-full max-w-lg rounded-2xl bg-[var(--bg-surface)] p-6 space-y-4">
+            <div class="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[var(--bg-surface)] p-6 space-y-4">
                 <h2 class="text-sm font-bold">{{ $editingOfferId ? 'Edit Offer' : 'New Offer' }}</h2>
 
                 <div class="grid gap-3 sm:grid-cols-2">
