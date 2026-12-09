@@ -1,0 +1,233 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Livewire\Admin;
+
+use App\Enums\OrderStatus;
+use App\Enums\ReservationStatus;
+use App\Livewire\Admin\Concerns\RequiresOrganizationWideAdmin;
+use App\Models\Attendee;
+use App\Models\AuditLog;
+use App\Models\Event;
+use App\Models\Order;
+use App\Models\Reservation;
+use App\Models\SessionLedger;
+use App\Models\TicketType;
+use App\Models\User;
+use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
+use Livewire\Attributes\Title;
+use Livewire\Component;
+
+#[Layout('layouts.admin')]
+#[Title('Reset event history')]
+class EventReset extends Component
+{
+    use RequiresOrganizationWideAdmin;
+
+    #[Locked]
+    public int $eventId;
+
+    public bool $resetOrders = false;
+
+    public bool $resetAttendees = false;
+
+    public bool $resetCheckins = false;
+
+    public bool $resetLedger = false;
+
+    public bool $resetReservations = false;
+
+    public bool $exportConfirmed = false;
+
+    public string $typedTitle = '';
+
+    public ?string $flashMessage = null;
+
+    public ?string $flashError = null;
+
+    public function mount(int $event): void
+    {
+        $this->eventId = $this->event($event)->id;
+    }
+
+    public function resetEvent(): void
+    {
+        $this->flashMessage = null;
+        $this->flashError = null;
+
+        $event = $this->event($this->eventId);
+
+        if ($this->pendingUnpaidCount($event) > 0) {
+            $this->flashError = 'Reset blocked: unpaid pending orders exist for this event.';
+
+            return;
+        }
+
+        if ($this->activeReservationCount($event) > 0) {
+            $this->flashError = 'Reset blocked: active reservations exist for this event.';
+
+            return;
+        }
+
+        if (!$this->exportConfirmed) {
+            $this->flashError = "Confirm that you have exported this event's data first.";
+
+            return;
+        }
+
+        if (trim($this->typedTitle) !== $event->title) {
+            $this->flashError = 'Type the event title exactly to confirm.';
+
+            return;
+        }
+
+        if (!$this->resetOrders && !$this->resetAttendees && !$this->resetCheckins && !$this->resetLedger && !$this->resetReservations) {
+            $this->flashError = 'Select at least one item to reset.';
+
+            return;
+        }
+
+        $selected = [];
+        if ($this->resetOrders) {
+            $selected[] = 'orders_payments';
+        }
+        if ($this->resetAttendees) {
+            $selected[] = 'attendees';
+        }
+        if ($this->resetCheckins) {
+            $selected[] = 'checkins';
+        }
+        if ($this->resetLedger) {
+            $selected[] = 'financial_ledger';
+        }
+        if ($this->resetReservations) {
+            $selected[] = 'pending_reservations';
+        }
+
+        try {
+            $counts = DB::transaction(function () use ($event, $selected): array {
+                $locked = Event::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
+
+                if ($this->pendingUnpaidCount($locked) > 0 || $this->activeReservationCount($locked) > 0) {
+                    throw new \RuntimeException('Reset blocked by a concurrent change.');
+                }
+
+                $tierIds = TicketType::query()->where('event_id', $locked->id)->pluck('id');
+
+                $deleted = [
+                    'orders' => 0,
+                    'attendees' => 0,
+                    'checkins' => 0,
+                    'ledger' => 0,
+                    'reservations' => 0,
+                ];
+
+                if ($this->resetReservations) {
+                    $deleted['reservations'] = Reservation::query()->whereIn('ticket_type_id', $tierIds)->delete();
+                }
+
+                if ($this->resetOrders) {
+                    $orderIds = Order::query()
+                        ->where(function ($query) use ($tierIds): void {
+                            $query
+                                ->whereHas('attendees', static fn($passes) => $passes->whereIn('ticket_type_id', $tierIds))
+                                ->orWhereIn('reservation_id', Reservation::query()->select('id')->whereIn('ticket_type_id', $tierIds));
+                        })
+                        ->pluck('id');
+
+                    $deleted['attendees'] += Attendee::query()->whereIn('order_id', $orderIds)->delete();
+                    $deleted['orders'] = Order::query()->whereIn('id', $orderIds)->delete();
+                }
+
+                if ($this->resetAttendees) {
+                    $deleted['attendees'] += Attendee::query()->whereIn('ticket_type_id', $tierIds)->delete();
+                }
+
+                if ($this->resetCheckins) {
+                    $deleted['checkins'] = Attendee::query()
+                        ->whereIn('ticket_type_id', $tierIds)
+                        ->update(['checked_in_at' => null, 'checked_in_by' => null]);
+                }
+
+                if ($this->resetLedger) {
+                    $deleted['ledger'] = SessionLedger::query()
+                        ->where('organization_id', $locked->organization_id)
+                        ->where('snapshot->event_id', $locked->id)
+                        ->delete();
+                }
+
+                $user = Auth::user();
+
+                AuditLog::query()->create([
+                    'organization_id' => $locked->organization_id,
+                    'user_id' => $user instanceof User ? $user->id : null,
+                    'action' => 'event.reset',
+                    'subject_type' => 'event',
+                    'subject_id' => $locked->id,
+                    'details' => [
+                        'title' => $locked->title,
+                        'selected' => $selected,
+                        'counts' => $deleted,
+                        'actor_id' => $user instanceof User ? $user->id : null,
+                    ],
+                ]);
+
+                return $deleted;
+            });
+
+            $this->flashMessage = 'Reset complete.';
+        } catch (\Throwable $exception) {
+            $this->flashError = 'Reset failed: ' . $exception->getMessage();
+        }
+    }
+
+    public function render(): View
+    {
+        $event = $this->event($this->eventId);
+
+        return view('livewire.admin.event-reset', [
+            'event' => $event,
+            'pendingUnpaidCount' => $this->pendingUnpaidCount($event),
+            'activeReservationCount' => $this->activeReservationCount($event),
+        ]);
+    }
+
+    private function event(int $id): Event
+    {
+        $user = Auth::user();
+        $organizationId = $user instanceof User ? $user->organization_id : null;
+
+        return Event::query()->where('organization_id', $organizationId)->whereKey($id)->firstOrFail();
+    }
+
+    private function pendingUnpaidCount(Event $event): int
+    {
+        $tiers = TicketType::query()->where('event_id', $event->id)->pluck('id');
+
+        return Order::query()
+            ->where('organization_id', $event->organization_id)
+            ->whereIn('payment_status', [OrderStatus::Pending->value, OrderStatus::RequiresReview->value])
+            ->where(function ($query) use ($tiers): void {
+                $query
+                    ->whereHas('attendees', static fn($passes) => $passes->whereIn('ticket_type_id', $tiers))
+                    ->orWhereIn('reservation_id', Reservation::query()->select('id')->whereIn('ticket_type_id', $tiers));
+            })
+            ->count();
+    }
+
+    private function activeReservationCount(Event $event): int
+    {
+        $tiers = TicketType::query()->where('event_id', $event->id)->pluck('id');
+
+        return Reservation::query()
+            ->whereIn('ticket_type_id', $tiers)
+            ->where('status', ReservationStatus::Active->value)
+            ->where('expires_at', '>', now())
+            ->count();
+    }
+}
