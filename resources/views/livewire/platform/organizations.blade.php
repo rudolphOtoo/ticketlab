@@ -44,7 +44,14 @@
                             <a href="{{ route('platform.organizations.edit', $organization) }}" wire:navigate class="block font-semibold hover:underline">{{ $organization->name }}</a>
                             @if ($organization->status === \App\Enums\OrganizationStatus::Pending)
                                 <x-ui.badge color="amber" pill size="sm">Pending review</x-ui.badge>
-                                <button type="button" wire:click="approve({{ $organization->id }})" class="ml-2 cursor-pointer text-[11px] font-semibold underline">Approve</button>
+                                <button type="button" wire:click="approve({{ $organization->id }})" data-approve class="ml-2 cursor-pointer text-[11px] font-semibold underline">Approve</button>
+                                @if ($rejectingId === $organization->id)
+                                    <span class="ml-2 text-[11px] text-[var(--text-secondary)]">Reject and archive?</span>
+                                    <button type="button" wire:click="reject({{ $organization->id }})" data-reject-confirm class="ml-1 cursor-pointer text-[11px] font-semibold text-rose-600 underline">Yes, reject</button>
+                                    <button type="button" wire:click="$set('rejectingId', null)" data-reject-cancel class="ml-1 cursor-pointer text-[11px] font-semibold underline">Cancel</button>
+                                @else
+                                    <button type="button" wire:click="$set('rejectingId', {{ $organization->id }})" data-reject class="ml-2 cursor-pointer text-[11px] font-semibold text-rose-600 underline">Reject</button>
+                                @endif
                             @elseif (! $organization->isActive())
                                 <x-ui.badge :color="$organization->status === \App\Enums\OrganizationStatus::Suspended ? 'amber' : 'zinc'" pill size="sm">{{ $organization->status->label() }}</x-ui.badge>
                             @endif

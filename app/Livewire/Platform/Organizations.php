@@ -35,6 +35,9 @@ class Organizations extends Component
 
     public ?string $flashMessage = null;
 
+    /** The organisation whose reject button was pressed, waiting for a second click. */
+    public ?int $rejectingId = null;
+
     /**
      * Approve a self-registered organisation: mark it active so it can sell tickets.
      */
@@ -66,6 +69,40 @@ class Organizations extends Component
         ]);
 
         $this->flashMessage = "{$organization->name} is now active.";
+    }
+
+    /**
+     * Reject a self-registered organisation: archive it so it cannot sign in or sell.
+     */
+    public function reject(int $organizationId): void
+    {
+        self::superAdmin();
+
+        $organization = Organization::query()->whereKey($organizationId)->first();
+
+        if ($organization === null || $organization->status !== OrganizationStatus::Pending) {
+            $this->flashMessage = 'That organisation is not pending review.';
+
+            return;
+        }
+
+        $organization->forceFill([
+            'status' => OrganizationStatus::Archived->value,
+            'status_changed_at' => now(),
+        ])->save();
+
+        PlatformAuditLog::query()->create([
+            'user_id' => Auth::id(),
+            'organization_id' => $organization->id,
+            'organization_name' => $organization->name,
+            'organization_slug' => $organization->slug,
+            'action' => 'organization.rejected',
+            'reason' => 'Self-service registration rejected.',
+            'details' => ['from' => OrganizationStatus::Pending->value, 'to' => OrganizationStatus::Archived->value],
+        ]);
+
+        $this->rejectingId = null;
+        $this->flashMessage = "{$organization->name} was rejected and archived.";
     }
 
     public function mount(): void

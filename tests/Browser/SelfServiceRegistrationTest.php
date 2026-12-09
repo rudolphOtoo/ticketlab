@@ -12,6 +12,7 @@ use App\Models\User;
  * 1. A seller registers an organisation; it is created pending.
  * 2. A pending admin signs in and sees the pending-review banner.
  * 3. A super admin approves from /platform/organizations; the audit trail records who approved.
+ * 4. A super admin rejects from the same list; the organisation is archived and the audit trail records it.
  */
 
 function sign_in(object $page, string $email, string $password): object
@@ -82,5 +83,33 @@ test('a super admin approves the organisation and the audit log names them', fun
 
     $log = PlatformAuditLog::query()->where('organization_id', $organization->id)->sole();
     expect($log->action)->toBe('organization.approved')
+        ->and($log->user_id)->toBe($superAdmin->id);
+});
+
+test('a super admin rejects the organisation and the audit log names them', function (): void {
+    $superAdmin = User::factory()->create([
+        'email' => 'rejector@ticketlab.test',
+        'password' => 'Password123!',
+        'email_verified_at' => now(),
+    ])->assignMembership('super_admin', null);
+    $organization = Organization::factory()->create([
+        'status' => OrganizationStatus::Pending,
+        'slug' => 'browser-reject',
+        'name' => 'Browser Reject Org',
+    ]);
+
+    sign_in(visit('/login'), 'rejector@ticketlab.test', 'Password123!');
+    visit('/platform/organizations')
+        ->click('[data-reject]')
+        ->wait(1)
+        ->assertSee('Reject and archive?')
+        ->click('[data-reject-confirm]')
+        ->wait(2)
+        ->assertSee('was rejected');
+
+    expect($organization->fresh()->status)->toBe(OrganizationStatus::Archived);
+
+    $log = PlatformAuditLog::query()->where('organization_id', $organization->id)->sole();
+    expect($log->action)->toBe('organization.rejected')
         ->and($log->user_id)->toBe($superAdmin->id);
 });
