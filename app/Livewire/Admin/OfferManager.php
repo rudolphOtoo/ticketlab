@@ -111,6 +111,11 @@ class OfferManager extends Component
         $this->isModalOpen = true;
     }
 
+    public function updatedEventId(): void
+    {
+        $this->applicableTicketTypeIds = [];
+    }
+
     public function closeModal(): void
     {
         $this->isModalOpen = false;
