@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Schedule;
 
-Schedule::command('reservations:release-expired')->everyFiveMinutes()->withoutOverlapping();
-
-// Serverless queue worker trigger (processes pending jobs on invocation)
-Schedule::command('queue:work --stop-when-empty --max-time=55 --queue=emails,default')
-    ->everyMinute()
-    ->withoutOverlapping();
+/*
+ | On Vercel, cron-job.org calls /api/run-scheduler every 5 minutes and the tasks run in that request
+ | (App\Services\Scheduler\SchedulerRunner, config/scheduler.php). On a host with a real cron, `schedule:run` every
+ | minute runs the same thing through scheduler:tick. The runner holds its own run lock, so the two never overlap.
+ */
+Schedule::command('scheduler:tick')->everyMinute();

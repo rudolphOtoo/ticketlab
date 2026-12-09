@@ -11,6 +11,8 @@ use App\Models\Organization;
 use App\Models\Subdivision;
 use App\Models\TicketType;
 use App\Models\User;
+use App\Models\ZoneOffering;
+use App\Services\Payment\PaystackSubaccountResolver;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -21,11 +23,7 @@ use Livewire\Livewire;
 const ZONE_SUBACCOUNT = 'ACCT_2qlhkjrzdd16h0m';
 
 beforeEach(function (): void {
-    config([
-        'services.paystack.split_payments' => true,
-        'services.paystack.unrouted_zone_policy' => 'fallback',
-        'services.paystack.secret_key' => 'sk_test_zones',
-    ]);
+    config(['services.paystack.secret_key' => 'sk_test_zones']);
 
     // A platform fee of GHS 2: GHS 50 ticket + 2 grossed up for the 1.95% processing fee = GHS 53.04.
     $this->org = Organization::factory()->create(['settings' => ['platform_fee' => 2]]);
@@ -40,6 +38,8 @@ beforeEach(function (): void {
         'name' => 'Zone B',
         'paystack_subaccount_code' => ZONE_SUBACCOUNT,
     ]);
+    // Verified when it was saved in the admin; checkout reads that stored result.
+    app(PaystackSubaccountResolver::class)->markVerified($this->zone);
 
     // Paystack only knows the subaccounts created on this test account.
     $known = [
@@ -78,7 +78,7 @@ function buy_ticket(object $test, ?Subdivision $zone, int $quantity = 1): Testab
         ->set('customerName', 'Esi Owusu')
         ->set('customerEmail', 'esi@example.com')
         ->set('customerPhone', '0244000111')
-        ->call('startCheckout');
+        ->checkoutAsShown();
 }
 
 /**
@@ -109,7 +109,7 @@ function settled_payment(Order $order, array $overrides = []): array
         'currency' => 'GHS',
         'channel' => 'mobile_money',
         'subaccount' => ['subaccount_code' => ZONE_SUBACCOUNT],
-        'fees_split' => ['paystack' => 103, 'integration' => 201, 'subaccount' => 5000],
+        'fees_split' => ['paystack' => 104, 'integration' => 200, 'subaccount' => 5000],
         ...$overrides,
     ];
 }
@@ -149,8 +149,8 @@ test('the zone receives exactly the ticket value and the main account keeps fees
             'currency' => 'GHS',
             'reference' => $order->reference,
             'subaccount' => ZONE_SUBACCOUNT,
-            'transaction_charge' => 304,
-            'bearer' => 'account',
+            'transaction_charge' => 200,
+            'bearer' => 'subaccount',
         ])
         ->and($order->payout_subaccount_code)
         ->toBe(ZONE_SUBACCOUNT)
@@ -160,14 +160,14 @@ test('the zone receives exactly the ticket value and the main account keeps fees
 
 test('reopening an unchanged checkout resumes the same paystack transaction', function (): void {
     $checkout = buy_ticket($this, $this->zone);
-    $checkout->call('startCheckout')->assertHasNoErrors();
+    $checkout->checkoutAsShown()->assertHasNoErrors();
 
     expect(initializations())->toHaveCount(1);
 });
 
 test('changing the order opens a fresh paystack reference for it', function (): void {
     $checkout = buy_ticket($this, $this->zone);
-    $checkout->set('quantity', 2)->call('startCheckout')->assertHasNoErrors();
+    $checkout->set('quantity', 2)->checkoutAsShown()->assertHasNoErrors();
 
     $order = Order::query()->sole();
 
@@ -210,28 +210,21 @@ test('a transaction paystack refuses surfaces a payment error to the buyer', fun
         ->once();
 });
 
-test('a block policy refuses checkout for a zone without a verified subaccount', function (): void {
-    config(['services.paystack.unrouted_zone_policy' => 'block']);
-    $this->zone->update(['paystack_subaccount_code' => null]);
-
-    buy_ticket($this, $this->zone)->assertHasErrors('payment');
-
-    expect(initializations())->toBe([]);
-});
-
-test('the fallback policy collects centrally and flags the sale as owed to the zone', function (): void {
+test('a zone without a verified subaccount is refused at checkout and never collected centrally', function (): void {
     $this->zone->update(['paystack_subaccount_code' => null]);
     Log::spy();
 
-    buy_ticket($this, $this->zone)->assertHasNoErrors();
+    buy_ticket($this, $this->zone)->assertHasErrors('payment');
 
-    expect(initializations()[0])
-        ->not
-        ->toHaveKey('subaccount')
-        ->and(Order::query()->sole()->payout_subaccount_code)
-        ->toBeNull();
+    expect(initializations())->toBe([])->and(Order::query()->count())->toBe(0);
     Log::shouldHaveReceived('warning')
-        ->withArgs(static fn(string $message): bool => str_contains($message, 'no verified payout subaccount'))
+        ->withArgs(
+            static fn(string $message, array $context): bool => (
+                str_contains($message, 'no verified payout subaccount')
+                && $context['subdivision_id'] === test()->zone->id
+                && $context['organization_id'] === test()->org->id
+            ),
+        )
         ->once();
 });
 
@@ -247,7 +240,7 @@ test('a payment that settled to the zone subaccount is fulfilled with its split 
         ->and($order->metadata['payout_share_pesewas'])
         ->toBe(5000)
         ->and($order->metadata['platform_share_pesewas'])
-        ->toBe(201)
+        ->toBe(200)
         ->and($order->attendees)
         ->toHaveCount(1);
 });
@@ -268,10 +261,13 @@ test('payments that did not settle to the expected zone account are held for rev
     'zone short-changed' => [['fees_split' => ['paystack' => 103, 'integration' => 1201, 'subaccount' => 4000]]],
 ]);
 
-test('an unrouted order paid into a subaccount is held for review', function (): void {
-    $this->zone->update(['paystack_subaccount_code' => null]);
-    buy_ticket($this, $this->zone);
-    $order = Order::query()->sole();
+test('a legacy unrouted order paid into a subaccount is held for review', function (): void {
+    // Orders collected centrally before the split was mandatory: checkout can no longer create one.
+    $order = Order::factory()->create([
+        'organization_id' => $this->org->id,
+        'subdivision_id' => $this->zone->id,
+        'payout_subaccount_code' => null,
+    ]);
 
     post_webhook($this, settled_payment($order))->assertStatus(409);
 
@@ -280,7 +276,7 @@ test('an unrouted order paid into a subaccount is held for review', function ():
 
 test('a payment under a re-opened attempt reference fulfils the order', function (): void {
     $checkout = buy_ticket($this, $this->zone);
-    $checkout->set('quantity', 2)->call('startCheckout');
+    $checkout->set('quantity', 2)->checkoutAsShown();
     $order = Order::query()->sole();
 
     post_webhook($this, settled_payment($order, ['fees_split' => ['subaccount' => 10_000]]))->assertOk();
@@ -292,7 +288,7 @@ test('paying an abandoned earlier attempt is held for review instead of fulfille
     $checkout = buy_ticket($this, $this->zone);
     $order = Order::query()->sole();
     $firstReference = $order->reference;
-    $checkout->set('quantity', 2)->call('startCheckout');
+    $checkout->set('quantity', 2)->checkoutAsShown();
 
     post_webhook($this, settled_payment($order->refresh(), ['reference' => $firstReference]))->assertStatus(409);
 
@@ -353,7 +349,7 @@ test('a stale paystack session is not resumed', function (): void {
         ],
     ])->save();
 
-    $checkout->call('startCheckout')->assertHasNoErrors();
+    $checkout->checkoutAsShown()->assertHasNoErrors();
 
     expect(array_column(initializations(), 'reference'))->toBe([
         Order::query()->sole()->reference,
@@ -361,16 +357,12 @@ test('a stale paystack session is not resumed', function (): void {
     ]);
 });
 
-test('subaccounts paystack cannot settle into are not routed', function (string $code): void {
+test('subaccounts paystack cannot settle into refuse checkout', function (string $code): void {
     $this->zone->update(['paystack_subaccount_code' => $code]);
 
-    buy_ticket($this, $this->zone)->assertHasNoErrors();
+    buy_ticket($this, $this->zone)->assertHasErrors('payment');
 
-    expect(initializations()[0])
-        ->not
-        ->toHaveKey('subaccount')
-        ->and(Order::query()->sole()->payout_subaccount_code)
-        ->toBeNull();
+    expect(initializations())->toBe([])->and(Order::query()->count())->toBe(0);
 })->with(['deactivated' => ['ACCT_deactivated1'], 'wrong currency' => ['ACCT_nairazone001']]);
 
 /*
@@ -462,4 +454,19 @@ test('the ledger separates revenue settled to zones from revenue owed to them', 
         ->get(route('admin.payouts'))
         ->assertOk()
         ->assertSeeInOrder(['Settled to subaccounts', 'GHS 100.00', 'Owed to zones', 'GHS 50.00']);
+});
+
+test('offerings never enter the paystack payout reconciliation', function (): void {
+    $admin = User::factory()->create()->assignMembership('admin', $this->org->id);
+
+    ZoneOffering::factory()->create([
+        'organization_id' => $this->org->id,
+        'event_id' => $this->event->id,
+        'subdivision_id' => $this->zone->id,
+        'recorded_by' => $admin->id,
+        'collection_date' => now()->toDateString(),
+        'amount' => 500.0,
+    ]);
+
+    $this->actingAs($admin)->get(route('admin.payouts'))->assertOk()->assertDontSee('GHS 500.00');
 });

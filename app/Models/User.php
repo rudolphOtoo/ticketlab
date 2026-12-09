@@ -24,7 +24,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property string $name
  * @property string $email
  * @property CarbonImmutable|null $email_verified_at
- * @property string $password
+ * @property string|null $password Null for an invited admin who has not accepted yet.
  * @property string|null $role
  * @property int|null $organization_id
  * @property int|null $subdivision_id
@@ -36,7 +36,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property CarbonImmutable|null $updated_at
  */
 // Privilege fields (role, organization_id, subdivision_id) are deliberately not fillable; see assignMembership().
-#[Fillable(['name', 'email', 'password'])]
+#[Fillable(['name', 'email', 'password', 'must_change_password'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
@@ -134,6 +134,24 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     }
 
     /**
+     * The organisation's own word for a zone ("Zone", "Branch", "Campus"…), for every staff-facing label.
+     */
+    public function zoneLabel(): string
+    {
+        $label = $this->organization?->subdivision_label;
+
+        return is_string($label) && trim($label) !== '' ? trim($label) : 'Zone';
+    }
+
+    /**
+     * Plural of zoneLabel(): "Zones", "Branches", "Campuses".
+     */
+    public function zonesLabel(): string
+    {
+        return Str::plural($this->zoneLabel());
+    }
+
+    /**
      * The internal surface this account works from, or null for attendees (public surface only).
      */
     public function staffHomeUrl(): ?string
@@ -172,6 +190,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'must_change_password' => 'boolean',
         ];
     }
 

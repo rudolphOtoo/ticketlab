@@ -17,7 +17,7 @@
 <header class="relative flex min-h-[88vh] items-center overflow-hidden px-4 pb-16 pt-28 sm:px-6 lg:px-8">
     @if ($bannerUrl)
         <div class="pointer-events-none absolute inset-0 -z-20">
-            <img src="{{ $bannerUrl }}" alt="" class="size-full object-cover opacity-25 dark:opacity-20" />
+            <x-media-image :value="$event?->banner_path" preset="hero" sizes="100vw" :eager="true" class="size-full object-cover opacity-25 dark:opacity-20" />
             <div class="absolute inset-0 bg-gradient-to-b from-[var(--bg-canvas)]/40 via-[var(--bg-canvas)]/80 to-[var(--bg-canvas)]"></div>
         </div>
     @endif
@@ -38,12 +38,11 @@
 
             @if ($checkoutUrl)
                 @php
-                    $isMultiTenant = !App\Models\PlatformSetting::isDedicatedMode();
-                    $highlightsUrl = $isMultiTenant ? route('public.tenant.page', ['org_slug' => $organization->slug, 'page' => 'highlights']) : route('dedicated.highlights');
-                    $aboutUrl = $isMultiTenant ? route('public.tenant.page', ['org_slug' => $organization->slug, 'page' => 'about']) : route('dedicated.about');
+                    $highlightsUrl = $organization->pageUrl('highlights');
+                    $aboutUrl = $organization->pageUrl('about');
                 @endphp
                 <div class="flex flex-col items-center justify-center gap-3 pt-2 sm:flex-row lg:justify-start">
-                    <a href="{{ $phase === 'ended' ? $highlightsUrl : $checkoutUrl }}" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--dedicated-accent)] px-7 py-3.5 text-sm font-bold text-white shadow-md transition hover:opacity-90 press-scale sm:w-auto">
+                    <a href="{{ $phase === 'ended' ? $highlightsUrl : $checkoutUrl }}" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--dedicated-accent)] px-7 py-3.5 text-sm font-bold text-[var(--dedicated-accent-fg)] shadow-md transition hover:opacity-90 press-scale sm:w-auto">
                         <span>{{ match ($phase) { 'live' => 'Happening Now · Get Passes', 'ended' => 'Relive the Highlights', default => 'Reserve Your Seat' } }}</span>
                         <span aria-hidden="true">→</span>
                     </a>
@@ -58,7 +57,7 @@
             <div class="flex flex-col items-center gap-4 lg:col-span-5 lg:items-end">
                 <div class="w-full max-w-sm space-y-5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-xl">
                     <div class="flex items-center gap-3 border-b border-[var(--border-hairline)] pb-4">
-                        <div class="flex size-14 shrink-0 flex-col items-center justify-center rounded-xl bg-[var(--dedicated-accent)] text-white">
+                        <div class="flex size-14 shrink-0 flex-col items-center justify-center rounded-xl bg-[var(--dedicated-accent)] text-[var(--dedicated-accent-fg)]">
                             <span class="text-[10px] font-bold uppercase">{{ $event->start_at->format('M') }}</span>
                             <span class="text-xl font-black leading-none">{{ $event->start_at->format('d') }}</span>
                         </div>

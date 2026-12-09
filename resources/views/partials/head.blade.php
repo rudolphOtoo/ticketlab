@@ -1,18 +1,18 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<meta name="description" content="{{ $metaDescription ?? 'TicketLab — Universal Event Ticketing & Ground Operations Platform. Fast digital passes, door scanning, and instant mobile money checkout.' }}" />
+<meta name="description" content="{{ $metaDescription ?? 'TicketLab — event ticketing and door operations for any organisation. Create events, sell passes, scan at the gate, and take mobile money payments. Organisations can register themselves.' }}" />
 
 <!-- OpenGraph / Facebook -->
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="TicketLab" />
 <meta property="og:title" content="{{ filled($title ?? null) ? $title.' - '.config('app.name', 'TicketLab') : config('app.name', 'TicketLab') }}" />
-<meta property="og:description" content="{{ $metaDescription ?? 'Universal Event Ticketing & Ground Operations Platform. Fast digital passes, door scanning, and instant mobile money checkout.' }}" />
+<meta property="og:description" content="{{ $metaDescription ?? 'Event ticketing and door operations for any organisation. Sell passes, scan at the gate, and take mobile money payments online.' }}" />
 <meta property="og:url" content="{{ url()->current() }}" />
 
 <!-- Twitter Card -->
 <meta name="twitter:card" content="summary" />
 <meta name="twitter:title" content="{{ filled($title ?? null) ? $title.' - '.config('app.name', 'TicketLab') : config('app.name', 'TicketLab') }}" />
-<meta name="twitter:description" content="{{ $metaDescription ?? 'Universal Event Ticketing & Ground Operations Platform.' }}" />
+<meta name="twitter:description" content="{{ $metaDescription ?? 'Event ticketing and door operations for any organisation. Sell passes, scan at the gate, and take mobile money payments.' }}" />
 
 <!-- Mobile Browser Theme Color -->
 <meta name="theme-color" content="#090a0f" media="(prefers-color-scheme: dark)" />
@@ -168,4 +168,7 @@ html:not(.dark)::view-transition-old(root) {
 }
 </style>
 
+{{-- Livewire's script is bundled into app.js (see resources/js/app.js); this passes it the CSRF token and the
+     update URL, and tells Livewire not to inject its own script. --}}
+@livewireScriptConfig
 @vite(['resources/css/app.css', 'resources/js/app.js'])

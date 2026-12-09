@@ -35,13 +35,19 @@ class QueueMonitor extends Component
     public function retryBatch(int $broadcastId): void
     {
         $broadcast = $this->broadcasts($this->actor())->whereKey($broadcastId)->first();
-
-        if ($broadcast?->batch_id === null) {
+        if ($broadcast === null) {
             return;
         }
 
-        Artisan::call('queue:retry-batch', ['id' => [$broadcast->batch_id]]);
-        $this->flashMessage = "Failed deliveries for '{$broadcast->subject}' were pushed back onto the queue.";
+        $retried = false;
+        foreach (array_filter([$broadcast->email_batch_id, $broadcast->sms_batch_id]) as $batchId) {
+            Artisan::call('queue:retry-batch', ['id' => [$batchId]]);
+            $retried = true;
+        }
+
+        $this->flashMessage = $retried
+            ? "Failed deliveries for '{$broadcast->subject}' were pushed back onto the queue."
+            : 'No batch was found for this broadcast.';
     }
 
     public function retryJob(string $uuid): void
@@ -135,7 +141,10 @@ class QueueMonitor extends Component
 
         $broadcasts = $this->broadcasts($actor)->with('event')->latest('id')->limit(20)->get();
         $batches = $broadcasts
-            ->mapWithKeys(static fn(Broadcast $broadcast): array => [$broadcast->id => $broadcast->batch()])
+            ->mapWithKeys(static fn(Broadcast $broadcast): array => [$broadcast->id => $broadcast->emailBatch()])
+            ->filter(static fn(?Batch $batch): bool => $batch !== null);
+        $smsBatches = $broadcasts
+            ->mapWithKeys(static fn(Broadcast $broadcast): array => [$broadcast->id => $broadcast->smsBatch()])
             ->filter(static fn(?Batch $batch): bool => $batch !== null);
 
         $failedJobs = $isSuperAdmin
@@ -160,6 +169,7 @@ class QueueMonitor extends Component
             'failedJobs' => $failedJobs,
             'broadcasts' => $broadcasts,
             'batches' => $batches,
+            'smsBatches' => $smsBatches,
         ]);
     }
 }

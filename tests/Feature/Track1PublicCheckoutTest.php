@@ -30,15 +30,17 @@ beforeEach(function () {
         'organization_id' => $this->organization->id,
         'name' => 'Zone A · Kumasi',
         'slug' => 'zone-a-kumasi',
-        'paystack_subaccount_code' => 'ACCT_ZONE_A',
+        'paystack_subaccount_code' => 'ACCT_zonea',
     ]);
 
     $this->zoneB = Subdivision::factory()->create([
         'organization_id' => $this->organization->id,
         'name' => 'Zone B · Accra',
         'slug' => 'zone-b-accra',
-        'paystack_subaccount_code' => 'ACCT_ZONE_B',
+        'paystack_subaccount_code' => 'ACCT_zoneb',
     ]);
+
+    make_zones_payable($this->organization);
 
     $this->event = Event::factory()->create([
         'organization_id' => $this->organization->id,
@@ -217,13 +219,12 @@ test('the checkout flow holds stock and dispatches the paystack payload', functi
         'event_slug' => $this->event->slug,
     ])
         ->assertSet('ticketTypeId', $this->regularTicket->id)
-        ->call('selectTicketType', $this->regularTicket->id)
         ->set('quantity', 2)
         ->set('subdivisionId', $this->zoneA->id)
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
-        ->call('startCheckout')
+        ->checkoutAsShown()
         ->assertHasNoErrors()
         ->assertDispatched('open-paystack');
 

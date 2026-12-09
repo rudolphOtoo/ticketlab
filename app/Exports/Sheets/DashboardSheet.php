@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Exports\Sheets;
 
 use App\Exports\Concerns\StoresTextAsText;
-use App\Exports\EventAnalytics;
+use App\Reports\EventFinancials;
 use Illuminate\Support\Str;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithCharts;
@@ -47,7 +47,7 @@ final class DashboardSheet implements
     private const int ZONE_HEADER_ROW = 11;
 
     public function __construct(
-        private readonly EventAnalytics $analytics,
+        private readonly EventFinancials $analytics,
         private readonly string $scope,
     ) {}
 
@@ -60,23 +60,35 @@ final class DashboardSheet implements
             ['Event Analytics Report'],
             [$this->scope],
             [null],
-            ['Key metrics', 'Value'],
-            ['Total revenue (GHS)', $this->analytics->revenue],
-            ['Passes issued', $this->analytics->issued],
-            ['Checked in', $this->analytics->checkedIn],
-            ['Pending', $this->analytics->pending()],
-            ['Check-in turnout', $this->analytics->turnout()],
+            ['Key metrics', 'Value', null, 'Revenue buckets', 'GHS'],
+            [
+                'Total revenue (GHS)',
+                $this->analytics->grandTotal(),
+                null,
+                'Online Paystack',
+                $this->analytics->online(),
+            ],
+            ['Passes issued', $this->analytics->passes(), null, 'Gate cash', $this->analytics->cash()],
+            [
+                'Checked in',
+                $this->analytics->checkedIn(),
+                null,
+                'Offerings & seeds',
+                $this->analytics->offeringsTotal(),
+            ],
+            ['Pending', $this->analytics->pending(), null, 'Total', $this->analytics->grandTotal()],
+            ['Check-in turnout', $this->analytics->turnout(), null, null, null],
             [null],
             ['Zone', 'Passes issued', 'Revenue (GHS)'],
         ];
 
-        foreach ($this->analytics->zones as $zone) {
-            $rows[] = [$zone['zone'], $zone['passes'], $zone['revenue']];
+        foreach ($this->analytics->zoneRows as $zone) {
+            $rows[] = [$zone['name'], $zone['passes'], $zone['grand_total']];
         }
 
         $rows[] = [null];
         $rows[] = ['Check-in status', 'Passes'];
-        $rows[] = ['Checked in', $this->analytics->checkedIn];
+        $rows[] = ['Checked in', $this->analytics->checkedIn()];
         $rows[] = ['Pending', $this->analytics->pending()];
 
         return $rows;
@@ -92,7 +104,7 @@ final class DashboardSheet implements
      */
     public function columnWidths(): array
     {
-        return ['A' => 30, 'B' => 16, 'C' => 18];
+        return ['A' => 30, 'B' => 16, 'C' => 18, 'D' => 24, 'E' => 16];
     }
 
     /**
@@ -103,15 +115,25 @@ final class DashboardSheet implements
         [$firstZone, $lastZone] = $this->zoneRows();
         $statusFirst = $lastZone + 3;
 
-        $revenue = self::chart('Revenue by zone (GHS)', DataSeries::TYPE_BARCHART, 'C', $firstZone, $lastZone);
-        $revenue->setTopLeftPosition('E4');
-        $revenue->setBottomRightPosition('M20');
+        $revenue = self::chart('Revenue by zone (GHS)', DataSeries::TYPE_BARCHART, 'A', 'C', [$firstZone, $lastZone]);
+        $revenue->setTopLeftPosition('H4');
+        $revenue->setBottomRightPosition('P20');
 
-        $status = self::chart('Check-in status', DataSeries::TYPE_DOUGHNUTCHART, 'B', $statusFirst, $statusFirst + 1);
-        $status->setTopLeftPosition('E22');
-        $status->setBottomRightPosition('M38');
+        $status = self::chart(
+            'Check-in status',
+            DataSeries::TYPE_DOUGHNUTCHART,
+            'A',
+            'B',
+            [$statusFirst, $statusFirst + 1],
+        );
+        $status->setTopLeftPosition('H22');
+        $status->setBottomRightPosition('P38');
 
-        return [$revenue, $status];
+        $buckets = self::chart('Revenue buckets (GHS)', DataSeries::TYPE_DOUGHNUTCHART, 'D', 'E', [5, 7]);
+        $buckets->setTopLeftPosition('H40');
+        $buckets->setBottomRightPosition('P56');
+
+        return [$revenue, $status, $buckets];
     }
 
     /**
@@ -131,6 +153,7 @@ final class DashboardSheet implements
 
                 foreach ([
                     'A4:B4',
+                    'D4:E4',
                     'A' . self::ZONE_HEADER_ROW . ':C' . self::ZONE_HEADER_ROW,
                     "A{$statusHeader}:B{$statusHeader}",
                 ] as $header) {
@@ -138,10 +161,15 @@ final class DashboardSheet implements
                 }
 
                 $sheet->getStyle('A5:A9')->getFont()->setBold(true);
+                $sheet->getStyle('D5:D8')->getFont()->setBold(true);
                 $sheet->getStyle('B5')->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_NUMBER_COMMA_SEPARATED1);
                 $sheet->getStyle('B9')->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_PERCENTAGE_0);
                 $sheet
                     ->getStyle("C{$firstZone}:C{$lastZone}")
+                    ->getNumberFormat()
+                    ->setFormatCode(NumberFormat::FORMAT_NUMBER_COMMA_SEPARATED1);
+                $sheet
+                    ->getStyle('E5:E8')
                     ->getNumberFormat()
                     ->setFormatCode(NumberFormat::FORMAT_NUMBER_COMMA_SEPARATED1);
 
@@ -159,7 +187,7 @@ final class DashboardSheet implements
     {
         $first = self::ZONE_HEADER_ROW + 1;
 
-        return [$first, $first + count($this->analytics->zones) - 1];
+        return [$first, $first + count($this->analytics->zoneRows) - 1];
     }
 
     private static function header(Worksheet $sheet, string $range): void
@@ -170,12 +198,21 @@ final class DashboardSheet implements
     }
 
     /**
-     * One native chart over rows $first..$last of this sheet: labels from column A, values from $valueColumn.
+     * One native chart over rows $first..$last of this sheet: labels from $categoryColumn, values from $valueColumn.
+     *
+     * @param array{int, int} $rows
      */
-    private static function chart(string $title, string $type, string $valueColumn, int $first, int $last): Chart
-    {
+    private static function chart(
+        string $title,
+        string $type,
+        string $categoryColumn,
+        string $valueColumn,
+        array $rows,
+    ): Chart {
+        [$first, $last] = $rows;
+
         $sheet = "'" . self::TITLE . "'!";
-        $categories = "\$A\${$first}:\$A\${$last}";
+        $categories = "\${$categoryColumn}\${$first}:\${$categoryColumn}\${$last}";
         $values = "\${$valueColumn}\${$first}:\${$valueColumn}\${$last}";
         $points = $last - $first + 1;
 

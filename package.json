@@ -5,7 +5,8 @@
     "scripts": {
         "build": "vp build",
         "vercel-build": "npm run build",
-        "dev": "vp dev"
+        "dev": "vp dev",
+        "test:js": "vp test run --config vitest.config.js"
     },
     "dependencies": {
         "@laravel/passkeys": "^0.2.0",
@@ -15,8 +16,8 @@
         "html5-qrcode": "^2.3.8",
         "laravel-vite-plugin": "^3.1",
         "tailwindcss": "^4.0.7",
-        "vite": "npm:@voidzero-dev/vite-plus-core@1.4.0",
-        "vite-plus": "1.4.0"
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+        "vite-plus": "1.9.0"
     },
     "optionalDependencies": {
         "@laravel/multiplex": "^0.4.1",
@@ -25,6 +26,11 @@
         "lightningcss-linux-x64-gnu": "^1.29.1"
     },
     "overrides": {
-        "vite": "npm:@voidzero-dev/vite-plus-core@1.4.0"
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+        "ws": "^8.23.1"
+    },
+    "devDependencies": {
+        "@vitest/browser-playwright": "5.1.2",
+        "playwright": "^1.65.1"
     }
 }

@@ -2,8 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\ContentSecurityPolicy;
+use App\Http\Middleware\EnsureOrganizationIsActive;
 use App\Http\Middleware\EnsureSubdivisionAccess;
 use App\Http\Middleware\EnsureSuperAdmin;
+use App\Http\Middleware\RemovePoweredByHeader;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -16,30 +19,38 @@ $app = Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__ . '/../routes/console.php',
         health: '/up',
         then: function (): void {
+            Route::middleware([])->group(base_path('routes/maintenance.php'));
+            Route::middleware('web')->group(base_path('routes/platform.php'));
             Route::middleware('web')->group(base_path('routes/ops.php'));
             Route::middleware('web')->group(base_path('routes/public.php'));
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
+        // Every response, the machine endpoints outside the web group included.
+        $middleware->append(RemovePoweredByHeader::class);
+        // Off unless CSP_MODE is "report-only" or "enforce" (config/csp.php).
+        $middleware->web(append: [ContentSecurityPolicy::class, EnsureOrganizationIsActive::class]);
         $middleware->encryptCookies(except: [
             'theme',
         ]);
         $middleware->alias([
             'subdivision.access' => EnsureSubdivisionAccess::class,
             'super_admin' => EnsureSuperAdmin::class,
+            'password.changed' => \App\Http\Middleware\EnsurePasswordChanged::class,
         ]);
+        $middleware->web(append: [\App\Http\Middleware\EnsurePasswordChanged::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(fn(Request $request) => $request->is('api/*') || $request->expectsJson());
-
-        // Shield Livewire from uncaught Flysystem metadata errors when temporary files are lost across serverless instances.
-        $exceptions->render(function (\League\Flysystem\UnableToRetrieveMetadata $e, Request $request) {
-            if ($request->hasHeader('x-livewire')) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
-                    'banner' => 'The uploaded temporary file could not be retrieved from this serverless instance. Please re-select the image or paste a direct image URL.',
-                ]);
+        $exceptions->render(function (\Illuminate\Http\Exceptions\ThrottleRequestsException $exception, Request $request) {
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return response()->json([
+                    'message' => 'Too many requests. Please wait a moment and try again.',
+                ], 429);
             }
+
+            return null;
         });
     })
     ->create();

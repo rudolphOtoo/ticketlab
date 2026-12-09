@@ -6,6 +6,7 @@ namespace App\Services\Payment;
 
 use App\Enums\OrderStatus;
 use App\Models\Order;
+use App\Models\Organization;
 use App\Models\Subdivision;
 use App\Services\PaystackFeeCalculator;
 use Carbon\CarbonImmutable;
@@ -17,10 +18,10 @@ use Illuminate\Support\Facades\Log;
 /**
  * Opens the Paystack transaction for a pending order on the server, with the zone payout split fixed there.
  *
- * When the order belongs to a zone with a verified subaccount, the zone receives exactly the ticket value:
- * the main account keeps a flat transaction_charge of (platform fee + processing fee) and bears Paystack's fee,
- * which the buyer already covered through the gross-up. This overrides whatever percentage the subaccount was
- * created with, so payouts never depend on dashboard settings.
+ * Every paid order belongs to a zone with a verified subaccount (otherwise checkout is refused). Design B: the zone
+ * bears Paystack's fee, so the main account keeps only the platform fee as its transaction_charge. The buyer already
+ * covered the processing fee through the gross-up. This overrides whatever percentage the subaccount was created with,
+ * so payouts never depend on dashboard settings.
  */
 class PaystackCheckout
 {
@@ -32,6 +33,7 @@ class PaystackCheckout
     public function __construct(
         private readonly PaystackGateway $paystack,
         private readonly PaystackSubaccountResolver $subaccounts,
+        private readonly PaystackConfig $config,
     ) {}
 
     /**
@@ -41,19 +43,23 @@ class PaystackCheckout
      */
     public function begin(Order $order, ?Subdivision $zone, array $metadata = []): array
     {
+        $organization = $this->organizationFor($order);
         $subaccount = $this->payoutSubaccount($order, $zone);
         $terms = $this->terms($order, $subaccount, $metadata);
-        $fingerprint = hash(
-            'sha256',
-            (string) json_encode([$terms, sha1((string) config('services.paystack.secret_key'))]),
-        );
+        $fingerprint = hash('sha256', (string) json_encode([$terms, sha1($this->config->secretKey($organization))]));
 
         try {
             // One opener per order: two tabs racing would otherwise burn references and orphan a popup.
             return Cache::lock(
                 'paystack-checkout:' . $order->getKey(),
                 30,
-            )->block(10, fn(): array => $this->openOrResume($order->refresh(), $subaccount, $terms, $fingerprint));
+            )->block(10, fn(): array => $this->openOrResume(
+                $order->refresh(),
+                $subaccount,
+                $terms,
+                $fingerprint,
+                $organization,
+            ));
         } catch (LockTimeoutException) {
             throw new PaystackCheckoutException('Your payment is already being prepared. Please try again.');
         }
@@ -64,8 +70,13 @@ class PaystackCheckout
      *
      * @return array{access_code: string, reference: string}
      */
-    private function openOrResume(Order $order, ?string $subaccount, array $terms, string $fingerprint): array
-    {
+    private function openOrResume(
+        Order $order,
+        ?string $subaccount,
+        array $terms,
+        string $fingerprint,
+        ?Organization $organization,
+    ): array {
         $previous = $order->metadata['paystack'] ?? [];
 
         // Re-opening an unchanged checkout resumes the same Paystack transaction instead of minting another.
@@ -74,7 +85,7 @@ class PaystackCheckout
         }
 
         $attempt = is_int($previous['attempt'] ?? null) ? $previous['attempt'] : 0;
-        [$session, $attempt] = $this->open($order, $terms, $attempt);
+        [$session, $attempt] = $this->open($order, $terms, $attempt, $organization);
 
         $this->record($order, $subaccount, [
             'reference' => $session['reference'],
@@ -83,7 +94,7 @@ class PaystackCheckout
             'fingerprint' => $fingerprint,
             'subaccount' => $subaccount,
             'transaction_charge_pesewas' => $terms['transaction_charge'] ?? null,
-            'mode' => $this->subaccounts->mode(),
+            'mode' => $this->subaccounts->mode($organization),
             'initialized_at' => now()->format(DATE_ATOM),
         ]);
 
@@ -114,14 +125,17 @@ class PaystackCheckout
      *
      * @return array{array{access_code: string, reference: string}, int}
      */
-    private function open(Order $order, array $terms, int $attempt): array
+    private function open(Order $order, array $terms, int $attempt, ?Organization $organization): array
     {
         for ($try = 0; $try < self::MAX_ATTEMPTS; $try++) {
             $attempt++;
             $reference = $attempt === 1 ? $order->reference : $order->reference . '.' . $attempt;
 
             try {
-                return [$this->paystack->initialize([...$terms, 'reference' => $reference]), $attempt];
+                return [
+                    $this->paystack->initialize([...$terms, 'reference' => $reference], $organization),
+                    $attempt,
+                ];
             } catch (PaystackCheckoutException $exception) {
                 if (!$exception->isDuplicateReference()) {
                     throw $exception;
@@ -132,28 +146,72 @@ class PaystackCheckout
         throw new PaystackCheckoutException('We could not start this payment. Please try again shortly.');
     }
 
+    /**
+     * Every paid order settles into its zone's own verified Paystack subaccount. There is no fallback to the
+     * platform's main account: an order without a zone, or whose zone cannot take payments, is refused and logged.
+     */
     private function payoutSubaccount(Order $order, ?Subdivision $zone): ?string
     {
+        // Free orders move no money, so there is nothing to route.
+        if ($order->gross_pesewas <= 0) {
+            return null;
+        }
+
         $subaccount = $this->subaccounts->forSubdivision($zone);
 
-        if ($subaccount !== null || !$this->subaccounts->routingRequired($zone)) {
+        if ($subaccount !== null) {
             return $subaccount;
         }
 
-        Log::warning('Zone sale has no verified payout subaccount.', [
+        Log::warning('Checkout refused: the order has no zone with a verified payout subaccount.', [
             'order_reference' => $order->reference,
             'organization_id' => $order->organization_id,
             'subdivision_id' => $zone?->id,
-            'policy' => config('services.paystack.unrouted_zone_policy'),
+            'subaccount' => $zone?->paystack_subaccount_code,
+            'paystack_mode' => $this->subaccounts->mode($this->organizationFor($order)),
         ]);
 
-        if (config('services.paystack.unrouted_zone_policy') === 'block') {
-            throw new PaystackCheckoutException(
-                'Online sales for ' . ($zone->name ?? 'this zone') . ' are not open yet. Please contact the organiser.',
-            );
+        throw new PaystackCheckoutException(self::unpayableZoneMessage($zone));
+    }
+
+    /**
+     * What the buyer is told when their zone cannot be paid (no zone, no verified subaccount, or Paystack unreachable).
+     */
+    public static function unpayableZoneMessage(?Subdivision $zone): string
+    {
+        return $zone === null
+            ? 'Online payments are not open for this event yet. Please contact the organisers.'
+            : "Online payments for {$zone->name} are unavailable right now. Please try again later or contact the organisers.";
+    }
+
+    private function platformFeePesewas(Order $order): int
+    {
+        $organization = $this->organizationFor($order);
+
+        // An organisation on its own Paystack account never pays a platform service fee:
+        // its money stays in its own account, so there is nothing for the platform to keep.
+        if ($organization !== null && $organization->usesOwnPaystack()) {
+            return 0;
         }
 
-        return null;
+        $fee = max(0.0, (float) ($organization?->settings['platform_fee'] ?? 0));
+
+        if (isset($order->metadata['platform_fee']) && is_numeric($order->metadata['platform_fee'])) {
+            $fee = (float) $order->metadata['platform_fee'];
+        }
+
+        return PaystackFeeCalculator::toPesewas($fee);
+    }
+
+    private function organizationFor(Order $order): ?Organization
+    {
+        $loaded = $order->relationLoaded('organization') ? $order->getRelation('organization') : null;
+
+        if ($loaded instanceof Organization) {
+            return $loaded;
+        }
+
+        return Organization::query()->find($order->organization_id);
     }
 
     /**
@@ -177,11 +235,9 @@ class PaystackCheckout
         return [
             ...$terms,
             'subaccount' => $subaccount,
-            'transaction_charge' => max(
-                0,
-                $order->gross_pesewas - PaystackFeeCalculator::toPesewas($order->net_amount),
-            ),
-            'bearer' => 'account',
+            // Design B: the zone bears Paystack's fee, so the main account keeps only the platform fee.
+            'transaction_charge' => max(0, $this->platformFeePesewas($order)),
+            'bearer' => 'subaccount',
         ];
     }
 

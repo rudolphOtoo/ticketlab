@@ -30,7 +30,7 @@ class QrCodeController extends Controller
         $margin = (int) ($validated['margin'] ?? 2);
         $size = (int) ($validated['size'] ?? 512);
 
-        $headers = ['Cache-Control' => 'private, max-age=3600', 'X-Content-Type-Options' => 'nosniff'];
+        $headers = ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff'];
 
         if (($validated['format'] ?? 'svg') === 'png') {
             // Scale is per module; ~25-33 modules for typical URLs, so this lands close to the requested pixel size.

@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $field_key
  * @property string $label
  * @property string $input_type
+ * @property string $scope
  * @property string|null $placeholder
  * @property list<string>|null $options
  * @property list<string>|null $validation_rules
@@ -35,6 +36,25 @@ class EventFormField extends Model
     /** @use HasFactory<EventFormFieldFactory> */
     use HasFactory;
 
+    /** @var list<string> */
+    public const array INPUT_TYPES = [
+        'text',
+        'textarea',
+        'select',
+        'radio',
+        'checkbox',
+        'number',
+        'email',
+        'phone',
+        'date',
+    ];
+
+    /** @var list<string> */
+    public const array OPTION_TYPES = ['select', 'radio', 'checkbox'];
+
+    /** @var list<string> */
+    public const array SCOPES = ['order', 'attendee'];
+
     protected static function newFactory(): EventFormFieldFactory
     {
         return EventFormFieldFactory::new();
@@ -47,6 +67,7 @@ class EventFormField extends Model
         'label',
         'input_type',
         'field_type',
+        'scope',
         'placeholder',
         'options',
         'validation_rules',
@@ -82,5 +103,72 @@ class EventFormField extends Model
     public function event(): BelongsTo
     {
         return $this->belongsTo(Event::class);
+    }
+
+    public function acceptsOptions(): bool
+    {
+        return in_array($this->field_type, self::OPTION_TYPES, true);
+    }
+
+    public function isPerAttendee(): bool
+    {
+        return $this->scope === 'attendee';
+    }
+
+    public function isPerOrder(): bool
+    {
+        return $this->scope !== 'attendee';
+    }
+
+    public function isMultiSelect(): bool
+    {
+        return $this->field_type === 'checkbox' && $this->normalizedOptions() !== [];
+    }
+
+    public function isBooleanCheckbox(): bool
+    {
+        return $this->field_type === 'checkbox' && $this->normalizedOptions() === [];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function normalizedOptions(): array
+    {
+        return self::normalizeOptions($this->options);
+    }
+
+    /**
+     * @param mixed $options
+     * @return list<string>
+     */
+    public static function normalizeOptions(mixed $options): array
+    {
+        $items = is_array($options) ? $options : (is_string($options) ? explode(',', $options) : []);
+        $normalized = [];
+        $seen = [];
+
+        foreach ($items as $item) {
+            if (!is_scalar($item)) {
+                continue;
+            }
+
+            $value = trim((string) $item);
+
+            if ($value === '') {
+                continue;
+            }
+
+            $key = mb_strtolower($value);
+
+            if (isset($seen[$key])) {
+                continue;
+            }
+
+            $seen[$key] = true;
+            $normalized[] = $value;
+        }
+
+        return $normalized;
     }
 }

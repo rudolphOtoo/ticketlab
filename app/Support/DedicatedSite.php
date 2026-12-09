@@ -45,9 +45,11 @@ final readonly class DedicatedSite
      */
     public static function forOrganization(Organization $organization): self
     {
+        OrganizationAvailability::ensure($organization);
+
         $published = Event::query()
             ->where('organization_id', $organization->id)
-            ->where('status', 'published')
+            ->where(Event::listedPublicly(...))
             ->orderBy('start_at')
             ->get();
 
@@ -68,7 +70,7 @@ final readonly class DedicatedSite
     {
         $published = Event::query()
             ->where('organization_id', $organization->id)
-            ->where('status', 'published')
+            ->where(Event::listedPublicly(...))
             ->orderBy('start_at')
             ->get(['id', 'is_public', 'start_at', 'end_at']);
 

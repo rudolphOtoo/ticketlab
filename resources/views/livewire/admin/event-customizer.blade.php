@@ -369,12 +369,12 @@
                             </div>
                             @php
                                 $previewAccent = preg_match('/^#[0-9a-fA-F]{6}$/', $accent_hex) === 1 ? $accent_hex : '#18181b';
-                                $previewBanner = \App\Support\MediaUrl::resolve($banner_path) ?? $currentEvent?->bannerUrl();
+                                $previewBanner = \App\Support\MediaUrl::resolve($banner_path, 'card') ?? $currentEvent?->bannerUrl('card');
                                 $previewStart = filled($start_at) ? rescue(static fn() => \Illuminate\Support\Carbon::parse($start_at), null, false) : null;
                             @endphp
                             <div class="relative overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]" style="--preview-accent: {{ $previewAccent }}">
                                 @if ($previewBanner)
-                                    <img src="{{ $previewBanner }}" alt="" class="absolute inset-0 size-full object-cover opacity-20" />
+                                    <img src="{{ $previewBanner }}" alt="" class="absolute inset-0 size-full object-cover opacity-20" loading="lazy" />
                                 @endif
                                 <div class="pointer-events-none absolute -right-10 -top-10 size-40 rounded-full opacity-25 blur-xl" style="background-color: var(--preview-accent)"></div>
                                 <div class="relative space-y-3 p-5">
@@ -446,7 +446,7 @@
                             <div class="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 shadow-xs flex items-start justify-between gap-2.5 subtle-hover-glow transition">
                                 <div class="flex items-start gap-2.5">
                                     @if ($spk->photoUrl())
-                                        <img src="{{ $spk->photoUrl() }}" alt="{{ $spk->name }}" class="size-9 rounded-lg object-cover border border-[var(--border-hairline)]" />
+                                        <img src="{{ $spk->photoUrl('logo') }}" alt="{{ $spk->name }}" class="size-9 rounded-lg object-cover border border-[var(--border-hairline)]" />
                                     @else
                                         <div class="size-9 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] flex items-center justify-center font-bold text-[11px] text-[var(--text-primary)]">
                                             {{ substr($spk->name, 0, 2) }}
@@ -570,10 +570,10 @@
         <!-- Tab 4: Dynamic Questionnaire Builder -->
         @if ($activeTab === 'form_fields')
             <div class="space-y-4">
-                <div class="flex items-center justify-between">
+                <div class="flex items-center justify-between gap-3">
                     <div>
                         <h3 class="text-sm font-bold text-[var(--text-primary)]">Custom Registration Questionnaire</h3>
-                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">Capture custom data during checkout (e.g. T-Shirt Size, Bus Route).</p>
+                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">Ask structured questions during checkout. Answers are stored per attendee and exported as dedicated columns.</p>
                     </div>
 
                     <button
@@ -581,22 +581,24 @@
                         wire:click="openCreateFieldModal"
                         class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold hover:opacity-95 transition shadow-xs press-scale cursor-pointer"
                     >
-                        + Add Custom Field
+                        + Add Question
                     </button>
                 </div>
 
                 @if ($formFields->isEmpty())
                     <div class="rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-center">
-                        <p class="text-xs text-[var(--text-secondary)]">No custom fields yet. Patron checkout currently requires only Name, Email, and Phone.</p>
+                        <p class="text-xs text-[var(--text-secondary)]">No custom questions yet. Checkout currently collects only buyer name, email, and phone.</p>
                     </div>
                 @else
                     <div class="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden shadow-xs">
                         <table class="w-full text-left text-xs">
                             <thead class="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-semibold text-[11px]">
                                 <tr>
-                                    <th class="px-3.5 py-2.5">Label</th>
+                                    <th class="px-3.5 py-2.5 w-20">Order</th>
+                                    <th class="px-3.5 py-2.5">Question</th>
                                     <th class="px-3.5 py-2.5">Field Key</th>
                                     <th class="px-3.5 py-2.5">Type</th>
+                                    <th class="px-3.5 py-2.5">Ask</th>
                                     <th class="px-3.5 py-2.5">Required</th>
                                     <th class="px-3.5 py-2.5 text-right">Actions</th>
                                 </tr>
@@ -604,7 +606,19 @@
                             <tbody class="divide-y divide-[var(--border-hairline)] text-[11px]">
                                 @foreach ($formFields as $f)
                                     <tr class="hover:bg-[var(--bg-subtle)]/50 transition">
-                                        <td class="px-3.5 py-2 font-bold text-[var(--text-primary)]">{{ $f->label }}</td>
+                                        <td class="px-3.5 py-2">
+                                            <div class="inline-flex items-center gap-1">
+                                                <button type="button" wire:click="moveFieldUp({{ $f->id }})" class="px-1.5 py-0.5 rounded border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer" title="Move up">↑</button>
+                                                <button type="button" wire:click="moveFieldDown({{ $f->id }})" class="px-1.5 py-0.5 rounded border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer" title="Move down">↓</button>
+                                                <span class="ml-1 text-[10px] text-[var(--text-tertiary)] tabular-nums">{{ $f->sort_order }}</span>
+                                            </div>
+                                        </td>
+                                        <td class="px-3.5 py-2">
+                                            <p class="font-bold text-[var(--text-primary)]">{{ $f->label }}</p>
+                                            @if (is_array($f->options) && $f->options !== [])
+                                                <p class="mt-0.5 text-[10px] text-[var(--text-tertiary)] truncate max-w-xs">{{ implode(', ', array_slice($f->options, 0, 4)) }}@if(count($f->options) > 4)…@endif</p>
+                                            @endif
+                                        </td>
                                         <td class="px-3.5 py-2 font-mono text-[var(--text-secondary)]">{{ $f->field_key }}</td>
                                         <td class="px-3.5 py-2">
                                             <span class="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-hairline)] font-medium text-[9px]">
@@ -612,8 +626,18 @@
                                             </span>
                                         </td>
                                         <td class="px-3.5 py-2">
+                                            <select
+                                                x-on:change="$wire.updateFieldScope({{ $f->id }}, $event.target.value)"
+                                                class="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 text-[10px] text-[var(--text-primary)] cursor-pointer"
+                                                aria-label="Ask scope for {{ $f->label }}"
+                                            >
+                                                <option value="order" @selected($f->scope === 'order')>Once per order</option>
+                                                <option value="attendee" @selected($f->scope === 'attendee')>Per ticket</option>
+                                            </select>
+                                        </td>
+                                        <td class="px-3.5 py-2">
                                             <span class="font-medium {{ $f->is_required ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-[var(--text-tertiary)]' }}">
-                                                {{ $f->is_required ? 'Yes' : 'Optional' }}
+                                                {{ $f->is_required ? 'Required' : 'Optional' }}
                                             </span>
                                         </td>
                                         <td class="px-3.5 py-2 text-right space-x-1">
@@ -627,7 +651,7 @@
                                             <button
                                                 type="button"
                                                 wire:click="deleteField({{ $f->id }})"
-                                                wire:confirm="Delete field?"
+                                                wire:confirm="Delete this question? Existing attendee answers remain stored."
                                                 class="p-1 rounded border border-[var(--border-hairline)] text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer press-scale"
                                             >
                                                 Delete
@@ -704,7 +728,7 @@
 
     <!-- Speaker Modal -->
     @if ($isSpeakerModalOpen)
-        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-xs" @keydown.window.escape="$wire.set('isSpeakerModalOpen', false)">
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-xs" @keydown.window.escape="$wire.closeSpeakerModal()">
             <div class="w-full max-w-md rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl p-6 space-y-4 animate-physical-modal">
                 <h3 class="text-sm font-bold text-[var(--text-primary)]">{{ $editingSpeakerId ? 'Edit Speaker' : 'Add New Speaker' }}</h3>
                 <form wire:submit="saveSpeaker" class="space-y-3">
@@ -722,20 +746,15 @@
                         <input type="text" wire:model="speaker_topic" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)]" />
                     </div>
                     <div>
-                        <label for="speaker_photo" class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Photo <span class="font-normal text-[var(--text-tertiary)]">(JPG, PNG or WebP · max 2 MB)</span></label>
+                        <label for="speaker_photo" class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Photo</label>
                         <div class="flex items-center gap-3">
-                            <div class="size-14 shrink-0 overflow-hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
-                                @if ($speaker_photo && in_array($speaker_photo->getMimeType(), ['image/jpeg', 'image/png', 'image/webp'], true))
-                                    <img src="{{ $speaker_photo->temporaryUrl() }}" alt="" class="size-full object-cover" />
-                                @elseif (\App\Support\MediaUrl::resolve($speaker_photo_path))
-                                    <img src="{{ \App\Support\MediaUrl::resolve($speaker_photo_path) }}" alt="" class="size-full object-cover" />
-                                @endif
+                            <div class="size-14 shrink-0 overflow-hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]" data-speaker-photo-preview>
+                                <x-media-image :value="$this->pendingImage('speaker_photo') ?? $speaker_photo_path" preset="logo" sizes="56px" class="size-full object-cover" />
                             </div>
-                            <input id="speaker_photo" type="file" accept="image/jpeg,image/png,image/webp" wire:model="speaker_photo" class="text-xs text-[var(--text-secondary)] file:mr-2 file:cursor-pointer file:rounded-lg file:border-0 file:bg-[var(--bg-subtle)] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[var(--text-primary)]" />
+                            <x-image-upload field="speaker_photo" id="speaker_photo" label="Upload speaker photo" class="flex-1" />
                         </div>
-                        <div wire:loading wire:target="speaker_photo" class="mt-1 text-[11px] text-[var(--text-tertiary)]">Uploading…</div>
-                        @error('speaker_photo') <p class="text-xs text-rose-500 mt-0.5">{{ $message }}</p> @enderror
-                        <input type="url" wire:model="speaker_photo_path" placeholder="…or paste an image URL" class="mt-2 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)]" />
+                        @error('speaker_photo_path') <p class="text-xs text-rose-500 mt-0.5">{{ $message }}</p> @enderror
+                        <input type="url" wire:model="speaker_photo_path" placeholder="…or paste an https image link" class="mt-2 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)]" />
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Bio</label>
@@ -746,7 +765,7 @@
                         <label for="speaker_featured" class="text-xs font-medium text-[var(--text-primary)] cursor-pointer">Highlight as Featured Speaker</label>
                     </div>
                     <div class="flex justify-end gap-2 pt-3 border-t border-[var(--border-hairline)]">
-                        <button type="button" wire:click="$set('isSpeakerModalOpen', false)" class="px-3.5 py-1.5 rounded-xl border border-[var(--border-hairline)] text-xs text-[var(--text-secondary)]">Cancel</button>
+                        <button type="button" wire:click="closeSpeakerModal" class="px-3.5 py-1.5 rounded-xl border border-[var(--border-hairline)] text-xs text-[var(--text-secondary)]">Cancel</button>
                         <button type="submit" class="px-4 py-1.5 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold">Save Speaker</button>
                     </div>
                 </form>
@@ -802,54 +821,100 @@
     <!-- Form Field Modal -->
     @if ($isFieldModalOpen)
         <div class="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-xs" @keydown.window.escape="$wire.set('isFieldModalOpen', false)">
-            <div class="w-full max-w-md rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl p-6 space-y-4 animate-physical-modal">
-                <h3 class="text-sm font-bold text-[var(--text-primary)]">{{ $editingFieldId ? 'Edit Custom Field' : 'Add Checkout Question' }}</h3>
+            <div class="w-full max-w-lg rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl p-6 space-y-4 animate-physical-modal">
+                <div>
+                    <h3 class="text-sm font-bold text-[var(--text-primary)]">{{ $editingFieldId ? 'Edit Checkout Question' : 'Add Checkout Question' }}</h3>
+                    <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">Define a structured question. The saved field key keeps historical answers linked even if the label changes.</p>
+                </div>
                 <form wire:submit="saveField" class="space-y-3">
-                    <div>
-                        <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Question Label *</label>
-                        <input type="text" wire:model.live="field_label" placeholder="e.g. Dietary Preferences" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)]" />
-                        @error('field_label') <p class="text-xs text-rose-500 mt-0.5">{{ $message }}</p> @enderror
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div class="sm:col-span-2">
+                            <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Question Label *</label>
+                            <input type="text" wire:model.live="field_label" placeholder="e.g. Dietary Preferences" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)]" />
+                            @error('field_label') <p class="text-xs text-rose-500 mt-0.5">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Field Key *</label>
+                            <input type="text" wire:model="field_key" placeholder="dietary_preferences" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-mono text-[var(--text-primary)]" />
+                            <p class="mt-0.5 text-[10px] text-[var(--text-tertiary)]">Stable identifier used for stored answers/exports.</p>
+                            @error('field_key') <p class="text-xs text-rose-500 mt-0.5">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Display Order</label>
+                            <input type="number" min="0" wire:model="field_sort_order" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)]" />
+                            @error('field_sort_order') <p class="text-xs text-rose-500 mt-0.5">{{ $message }}</p> @enderror
+                        </div>
                     </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Field Identifier Key *</label>
-                        <input type="text" wire:model="field_key" placeholder="dietary_preferences" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-mono text-[var(--text-primary)]" />
-                        @error('field_key') <p class="text-xs text-rose-500 mt-0.5">{{ $message }}</p> @enderror
-                    </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Input Format *</label>
-                        <select wire:model.live="field_input_type" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] [color-scheme:light] dark:[color-scheme:dark]">
-                            <option value="text">Single Line Text</option>
-                            <option value="textarea">Paragraph / Multi-line</option>
-                            <option value="select">Dropdown Selection</option>
-                            <option value="radio">Radio Choice</option>
-                            <option value="checkbox">Multi-Checkbox</option>
-                        </select>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div class="sm:col-span-2">
+                            <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Ask *</label>
+                            <select wire:model="field_scope" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] [color-scheme:light] dark:[color-scheme:dark]">
+                                <option value="order">Once per order</option>
+                                <option value="attendee">Per ticket (each attendee)</option>
+                            </select>
+                            <p class="mt-0.5 text-[10px] text-[var(--text-tertiary)]">Per-ticket questions repeat for every pass in the order.</p>
+                            @error('field_scope') <p class="text-xs text-rose-500 mt-0.5">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Input Type *</label>
+                            <select wire:model.live="field_input_type" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] [color-scheme:light] dark:[color-scheme:dark]">
+                                <option value="text">Short Text</option>
+                                <option value="textarea">Long Text</option>
+                                <option value="select">Dropdown (select)</option>
+                                <option value="radio">Single Choice (radio)</option>
+                                <option value="checkbox">Checkbox (acknowledgement / multi-select)</option>
+                                <option value="number">Number</option>
+                                <option value="email">Email</option>
+                                <option value="phone">Phone</option>
+                                <option value="date">Date</option>
+                            </select>
+                            @error('field_input_type') <p class="text-xs text-rose-500 mt-0.5">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Placeholder / helper text</label>
+                            <input type="text" wire:model="field_placeholder" placeholder="Hint for attendee..." class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)]" />
+                            @error('field_placeholder') <p class="text-xs text-rose-500 mt-0.5">{{ $message }}</p> @enderror
+                        </div>
                     </div>
 
                     @if (in_array($field_input_type, ['select', 'radio', 'checkbox'], true))
-                        <div class="space-y-2">
-                            <label class="block text-xs font-semibold text-[var(--text-secondary)]">Choice Options *</label>
+                        <div class="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 p-3">
+                            <div class="flex items-start justify-between gap-2">
+                                <div>
+                                    <label class="block text-xs font-semibold text-[var(--text-secondary)]">Choice Options</label>
+                                    <p class="text-[10px] text-[var(--text-tertiary)] mt-0.5">
+                                        @if($field_input_type === 'checkbox')
+                                            Add options for a multi-select checkbox group. Leave empty for a single yes/no acknowledgement checkbox.
+                                        @else
+                                            Add the allowed choices. Blank/duplicate options are removed automatically.
+                                        @endif
+                                    </p>
+                                </div>
+                            </div>
                             <div class="flex items-center gap-2">
                                 <input
                                     type="text"
                                     wire:model="newOptionInput"
                                     wire:keydown.enter.prevent="addOption"
-                                    placeholder="Add choice option and press Enter..."
+                                    placeholder="Add option and press Enter..."
                                     class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--color-primary)] focus:outline-hidden"
                                 />
                                 <button
                                     type="button"
                                     wire:click="addOption"
-                                    class="shrink-0 px-3 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--border-hairline)] transition active:scale-[0.97] cursor-pointer"
+                                    class="shrink-0 px-3 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition active:scale-[0.97] cursor-pointer"
                                 >
                                     + Add
                                 </button>
                             </div>
+                            @error('field_options') <p class="text-xs text-rose-500">{{ $message }}</p> @enderror
+                            @error('field_options.*') <p class="text-xs text-rose-500">{{ $message }}</p> @enderror
 
                             @if (!empty($field_options))
                                 <div class="flex flex-wrap gap-1.5 pt-1">
                                     @foreach ($field_options as $index => $opt)
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--text-primary)] transition">
+                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--text-primary)] transition">
                                             <span>{{ $opt }}</span>
                                             <button
                                                 type="button"
@@ -866,19 +931,14 @@
                         </div>
                     @endif
 
-                    <div>
-                        <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Placeholder</label>
-                        <input type="text" wire:model="field_placeholder" placeholder="Hint for attendee..." class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)]" />
-                    </div>
-
-                    <div class="flex items-center gap-2">
+                    <label class="flex items-center gap-2">
                         <input type="checkbox" id="field_req" wire:model="field_is_required" class="size-4 rounded-md text-[var(--color-primary)]" />
-                        <label for="field_req" class="text-xs font-medium text-[var(--text-primary)] cursor-pointer">Required for checkout</label>
-                    </div>
+                        <span class="text-xs font-medium text-[var(--text-primary)] cursor-pointer">Required at checkout</span>
+                    </label>
 
                     <div class="flex justify-end gap-2 pt-3 border-t border-[var(--border-hairline)]">
                         <button type="button" wire:click="$set('isFieldModalOpen', false)" class="px-3.5 py-1.5 rounded-xl border border-[var(--border-hairline)] text-xs text-[var(--text-secondary)]">Cancel</button>
-                        <button type="submit" class="px-4 py-1.5 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold">Save Field</button>
+                        <button type="submit" class="px-4 py-1.5 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold">Save Question</button>
                     </div>
                 </form>
             </div>

@@ -294,3 +294,59 @@ test('multi-tenant isolation prevents admin from seeing or editing another tenan
 
     expect(EventSpeaker::query()->whereKey($speakerB->id)->exists())->toBeTrue();
 });
+
+test('org admin can choose order or per-ticket scope for each question', function (): void {
+    $org = Organization::create([
+        'name' => 'Scope Test Org',
+        'slug' => 'scope-test-' . uniqid(),
+    ]);
+
+    $user = User::forceCreate([
+        'name' => 'Admin Scope',
+        'email' => 'admin_' . uniqid() . '@ticketlab.test',
+        'password' => Hash::make('password'),
+        'organization_id' => $org->id,
+    ]);
+
+    $event = Event::create([
+        'organization_id' => $org->id,
+        'title' => 'Scoped Questions Event',
+        'slug' => 'scoped-' . uniqid(),
+        'venue' => 'Main Hall',
+        'start_at' => now(),
+        'end_at' => now()->addDay(),
+        'status' => 'published',
+    ]);
+
+    $component = Livewire::actingAs($user)
+        ->test(EventCustomizer::class, ['eventId' => $event->id])
+        ->call('openCreateFieldModal')
+        ->set('field_label', 'Order Note')
+        ->set('field_scope', 'order')
+        ->call('saveField')
+        ->assertHasNoErrors()
+        ->call('openCreateFieldModal')
+        ->assertSet('field_scope', 'order')
+        ->set('field_label', 'Badge Name')
+        ->set('field_scope', 'attendee')
+        ->call('saveField')
+        ->assertHasNoErrors();
+
+    $orderField = EventFormField::query()->where('label', 'Order Note')->firstOrFail();
+    $attendeeField = EventFormField::query()->where('label', 'Badge Name')->firstOrFail();
+
+    expect($orderField->scope)
+        ->toBe('order')
+        ->and($orderField->isPerOrder())
+        ->toBeTrue()
+        ->and($orderField->isPerAttendee())
+        ->toBeFalse()
+        ->and($attendeeField->scope)
+        ->toBe('attendee')
+        ->and($attendeeField->isPerAttendee())
+        ->toBeTrue();
+
+    $component->call('updateFieldScope', $orderField->id, 'attendee')->assertHasNoErrors();
+
+    expect($orderField->refresh()->scope)->toBe('attendee');
+});

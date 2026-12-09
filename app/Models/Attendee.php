@@ -16,6 +16,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $order_id
  * @property int $organization_id
  * @property int|null $subdivision_id
+ * @property CarbonImmutable|null $zone_assigned_at
+ * @property int|null $zone_assigned_by
+ * @property string|null $zone_assigned_via
  * @property int $ticket_type_id
  * @property string $name
  * @property string $email
@@ -51,6 +54,7 @@ class Attendee extends Model
         'name',
         'email',
         'phone',
+        'sms_opted_out_at',
         'qr_code_hash',
         'checked_in_at',
         'checked_in_by',
@@ -61,6 +65,8 @@ class Attendee extends Model
     {
         return [
             'checked_in_at' => 'datetime',
+            'zone_assigned_at' => 'datetime',
+            'sms_opted_out_at' => 'datetime',
             'custom_fields' => 'array',
         ];
     }
@@ -105,12 +111,29 @@ class Attendee extends Model
     /**
      * The buyer's answer to one registration question, or null when it was left unanswered.
      *
-     * Online checkout stores answers labelled ({key: {label, value}}); older and manually created passes store
-     * the bare value ({key: value}). Both shapes are read here so callers never see the wrapper.
+     * Answers are stored under the field's `field_key`; the map key and the payload's own `key` metadata are both
+     * matched case-insensitively. A legacy numeric id works only where a stored map was keyed that way.
+     * Stored values may be wrapped ({id,key,label,type,value}) or bare (legacy/manual).
      */
-    public function answerFor(string $fieldKey): mixed
+    public function answerFor(string|int $fieldKeyOrId): mixed
     {
-        $answer = is_array($this->custom_fields) ? $this->custom_fields[$fieldKey] ?? null : null;
+        $custom = is_array($this->custom_fields) ? $this->custom_fields : [];
+
+        $lookupKey = (string) $fieldKeyOrId;
+        $answer = $custom[$lookupKey] ?? null;
+
+        if ($answer === null && is_string($fieldKeyOrId)) {
+            $needle = mb_strtolower($fieldKeyOrId);
+            foreach ($custom as $key => $value) {
+                $metaKey = is_array($value) && is_string($value['key'] ?? null)
+                    ? mb_strtolower((string) $value['key'])
+                    : null;
+                if ($metaKey === $needle || mb_strtolower((string) $key) === $needle) {
+                    $answer = $value;
+                    break;
+                }
+            }
+        }
 
         return is_array($answer) && array_key_exists('value', $answer) ? $answer['value'] : $answer;
     }

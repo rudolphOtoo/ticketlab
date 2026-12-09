@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace App\Livewire\Platform;
 
+use App\Enums\MailCategory;
 use App\Enums\OrderStatus;
+use App\Enums\OrganizationStatus;
 use App\Models\Attendee;
 use App\Models\Event;
 use App\Models\Order;
 use App\Models\Organization;
+use App\Models\SchedulerRun;
+use App\Services\Mail\MailQuota;
+use App\Services\Mail\TicketEmailer;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +27,9 @@ use Livewire\Component;
 class PlatformDashboard extends Component
 {
     public string $tenantSearch = '';
+
+    /** Archived organisations are left out of the tenant list unless asked for. */
+    public bool $showArchivedTenants = false;
 
     public ?int $selectedTenantId = null;
 
@@ -82,24 +90,6 @@ class PlatformDashboard extends Component
         $this->selectedTenantId = null;
     }
 
-    public function jumpToTenantAdmin(int $tenantId): void
-    {
-        $tenant = Organization::query()->find($tenantId);
-
-        if ($tenant === null) {
-            return;
-        }
-
-        $event = $tenant->events()->latest('id')->first();
-
-        if ($event !== null) {
-            \App\Support\ActiveEvent::set($event);
-        }
-
-        // Redirect to admin overview for that organization
-        $this->redirectRoute('admin.index', navigate: true);
-    }
-
     /**
      * @return array{database: string, cache: string, queue: string, failed_jobs: int}
      */
@@ -125,6 +115,107 @@ class PlatformDashboard extends Component
         ];
     }
 
+    /**
+     * Today's emails against the provider's daily cap, plus ticket emails still owed or given up.
+     *
+     * @return array{
+     *     sent: int,
+     *     limit: int,
+     *     percent: int,
+     *     warn: bool,
+     *     deferred: int,
+     *     categories: list<array{label: string, sent: int, ceiling: int|null}>,
+     *     reserve_note: string|null,
+     *     tickets_waiting: int,
+     *     tickets_failed: int
+     * }
+     */
+    protected static function mailHealth(): array
+    {
+        $snapshot = app(MailQuota::class)->snapshot();
+        $ticketCeiling = MailCategory::Ticket->ceiling($snapshot['limit']);
+        $transactionalCeiling = MailCategory::Transactional->ceiling($snapshot['limit']);
+        $tickets = app(TicketEmailer::class)->counts();
+        $percent = $snapshot['limit'] > 0 ? (int) floor(($snapshot['sent'] * 100) / $snapshot['limit']) : 100;
+
+        return [
+            'sent' => $snapshot['sent'],
+            'limit' => $snapshot['limit'],
+            'percent' => $percent,
+            'warn' => $percent >= (int) config('mail.quota.warn_percent', 80),
+            'deferred' => $snapshot['deferred'],
+            'categories' => array_map(
+                static fn(MailCategory $category): array => [
+                    'label' => $category->label(),
+                    'sent' => $snapshot['by_category'][$category->value] ?? 0,
+                    // Today's total this kind may bring the count to; account emails are never held back.
+                    'ceiling' => $category === MailCategory::Other ? null : $category->ceiling($snapshot['limit']),
+                ],
+                MailCategory::cases(),
+            ),
+            'reserve_note' => $transactionalCeiling > $ticketCeiling
+                ? sprintf(
+                    'Tickets stop at %d, keeping %d for invitations & alerts.',
+                    $ticketCeiling,
+                    $transactionalCeiling - $ticketCeiling,
+                )
+                : null,
+            'tickets_waiting' => $tickets['waiting'],
+            'tickets_failed' => $tickets['gave_up'],
+        ];
+    }
+
+    /**
+     * The scheduler (cron-job.org → /api/run-scheduler): when it last ran, and a warning once no run has completed for
+     * stale_after_minutes (the cron calls every 5 minutes, so that is three missed calls).
+     *
+     * @return array{
+     *     recorded: bool,
+     *     last_status: string|null,
+     *     last_ago: string|null,
+     *     last_ok_ago: string|null,
+     *     stale: bool,
+     *     stale_after_minutes: int,
+     *     errors_today: int,
+     * }
+     */
+    protected static function schedulerHealth(): array
+    {
+        $staleAfter = 15;
+
+        if (!Schema::hasTable('scheduler_runs')) {
+            return [
+                'recorded' => false,
+                'last_status' => null,
+                'last_ago' => null,
+                'last_ok_ago' => null,
+                'stale' => true,
+                'stale_after_minutes' => $staleAfter,
+                'errors_today' => 0,
+            ];
+        }
+
+        $last = SchedulerRun::query()->latest('started_at')->latest('id')->first();
+        $lastOk = SchedulerRun::query()->completed()->latest('started_at')->latest('id')->first();
+
+        return [
+            'recorded' => $last !== null,
+            'last_status' => $last?->status,
+            'last_ago' => self::ago($last),
+            'last_ok_ago' => self::ago($lastOk),
+            'stale' => $lastOk === null || $lastOk->started_at->lessThan(now()->subMinutes($staleAfter)),
+            'stale_after_minutes' => $staleAfter,
+            'errors_today' => (int) SchedulerRun::query()->where('started_at', '>=', now()->subDay())->sum('errors'),
+        ];
+    }
+
+    private static function ago(?SchedulerRun $run): ?string
+    {
+        $ago = $run?->started_at->diffForHumans();
+
+        return is_string($ago) ? $ago : null;
+    }
+
     public function render(): View
     {
         $totalTenants = Organization::query()->count();
@@ -142,11 +233,20 @@ class PlatformDashboard extends Component
             })
             ->count();
 
-        // Platform fee accumulator: GHS 3.00 per paid ticket sold
-        $this->platformFeeAccumulator = $this->paidTicketsCount * 3.00;
+        // Platform fee accumulator: sum of the service fee recorded on each paid order.
+        $this->platformFeeAccumulator = (float) Order::query()
+            ->where('payment_status', OrderStatus::Paid->value)
+            ->get(['metadata'])
+            ->sum(static fn (Order $order): float => (float) ($order->metadata['platform_fee'] ?? 0));
 
         // Fetch tenants with aggregated event counts
-        $tenantQuery = Organization::query()->withCount('events');
+        $tenantQuery = Organization::query()
+            ->withCount('events')
+            ->when(!$this->showArchivedTenants, static fn($query) => $query->where(
+                'status',
+                '!=',
+                OrganizationStatus::Archived->value,
+            ));
 
         if (trim($this->tenantSearch) !== '') {
             $term = '%' . trim($this->tenantSearch) . '%';
@@ -187,6 +287,8 @@ class PlatformDashboard extends Component
             'grossMerchandiseValue' => $this->grossMerchandiseValue,
             'platformFeeAccumulator' => $this->platformFeeAccumulator,
             'health' => $this->getSystemHealth(),
+            'mail' => self::mailHealth(),
+            'scheduler' => self::schedulerHealth(),
             'tenants' => $tenants,
             'selectedTenant' => $selectedTenant,
             'selectedTenantStats' => $selectedTenantStats,

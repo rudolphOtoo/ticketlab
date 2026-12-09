@@ -25,15 +25,16 @@ return [
      | may even configure multiple disks for the same driver. Examples for
      | most supported storage drivers are configured here for reference.
      |
-     | Supported drivers: "local", "ftp", "sftp", "s3"
+     | Supported drivers here: "local" (the S3 adapter is not installed).
      |
      */
 
     /*
-     | Disk for admin uploads (banners, speaker photos, gallery, flyers). Keep "public" locally; point it at a
-     | cloud disk such as "s3" on hosts whose filesystem is not persistent (e.g. serverless platforms).
+     | Images are on Cloudinary (config/services.php, CLOUDINARY_URL); nothing in production writes to a disk.
+     | Paths saved before Cloudinary ("orgs/1/logos/abc.png") are served from LEGACY_MEDIA_URL, the public address of
+     | the bucket they were uploaded to, when set; otherwise from the local "public" disk (local development).
      */
-    'media_disk' => env('MEDIA_DISK', 'public'),
+    'legacy_media_url' => env('LEGACY_MEDIA_URL'),
 
     'disks' => [
         'local' => [
@@ -50,19 +51,6 @@ return [
             'url' => rtrim((string) env('APP_URL', 'http://localhost'), '/') . '/storage',
             'visibility' => 'public',
             'serve' => true,
-            'throw' => false,
-            'report' => false,
-        ],
-
-        's3' => [
-            'driver' => 's3',
-            'key' => env('AWS_ACCESS_KEY_ID'),
-            'secret' => env('AWS_SECRET_ACCESS_KEY'),
-            'region' => env('AWS_DEFAULT_REGION'),
-            'bucket' => env('AWS_BUCKET'),
-            'url' => env('AWS_URL'),
-            'endpoint' => env('AWS_ENDPOINT'),
-            'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
             'throw' => false,
             'report' => false,
         ],

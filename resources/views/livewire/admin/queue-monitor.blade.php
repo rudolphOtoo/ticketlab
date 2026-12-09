@@ -38,7 +38,7 @@
     <section class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-xs">
         <h2 class="border-b border-[var(--border-hairline)] px-5 py-4 text-sm font-bold">Broadcast Batches</h2>
         @forelse ($broadcasts as $broadcast)
-            @php $batch = $batches[$broadcast->id] ?? null; @endphp
+            @php $batch = $batches[$broadcast->id] ?? null; $smsBatch = $smsBatches[$broadcast->id] ?? null; @endphp
             <div wire:key="batch-{{ $broadcast->id }}" class="flex flex-col gap-2 border-b border-[var(--border-hairline)] px-5 py-3.5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
                 <div class="min-w-0">
                     <p class="truncate text-xs font-semibold">{{ $broadcast->subject }}</p>
@@ -88,8 +88,8 @@
                         <div class="flex items-center justify-between gap-3">
                             <span class="truncate font-mono text-xs font-semibold">{{ $job['name'] }} <span class="font-normal text-[var(--text-tertiary)]">· {{ $job['queue'] }}</span></span>
                             <div class="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold">
-                                <button type="button" wire:click="retryJob('{{ $job['uuid'] }}')" class="cursor-pointer rounded-lg border border-[var(--border-hairline)] px-2.5 py-1 hover:bg-[var(--bg-subtle)]">Retry</button>
-                                <button type="button" wire:click="forgetJob('{{ $job['uuid'] }}')" class="cursor-pointer rounded-lg px-2.5 py-1 text-rose-600 hover:bg-rose-500/10">Delete</button>
+                                <button type="button" wire:click="retryJob(@js($job['uuid']))" class="cursor-pointer rounded-lg border border-[var(--border-hairline)] px-2.5 py-1 hover:bg-[var(--bg-subtle)]">Retry</button>
+                                <button type="button" wire:click="forgetJob(@js($job['uuid']))" class="cursor-pointer rounded-lg px-2.5 py-1 text-rose-600 hover:bg-rose-500/10">Delete</button>
                             </div>
                         </div>
                         <p class="text-[11px] text-[var(--text-secondary)]">{{ $job['error'] }}</p>
