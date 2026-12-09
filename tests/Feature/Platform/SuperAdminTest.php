@@ -51,6 +51,7 @@ test('super admin can access platform dashboard and view metrics', function () {
         'organization_id' => $org1->id,
         'payment_status' => \App\Enums\OrderStatus::Paid,
         'gross_amount' => 200.00,
+        'metadata' => ['platform_fee' => 3.00],
     ]);
 
     Attendee::factory()
@@ -72,7 +73,7 @@ test('super admin can access platform dashboard and view metrics', function () {
         ->test(PlatformDashboard::class)
         ->assertSee('Charis Ministries')
         ->assertSet('grossMerchandiseValue', 200.00)
-        ->assertSet('platformFeeAccumulator', 6.00) // 2 tickets * 3.00
+        ->assertSet('platformFeeAccumulator', 3.00) // order service fee
         ->call('viewTenant', $org1->id)
         ->assertSet('selectedTenantId', $org1->id)
         ->assertSee('Worship Explosion 2026')

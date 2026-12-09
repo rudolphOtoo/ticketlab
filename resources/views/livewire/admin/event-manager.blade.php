@@ -46,6 +46,12 @@
                             @unless ($event->is_public)
                                 <x-ui.badge color="zinc" pill size="sm">Unlisted</x-ui.badge>
                             @endunless
+                            @if ($event->isCancelled())
+                                <x-ui.badge color="rose" pill size="sm">Cancelled</x-ui.badge>
+                            @endif
+                            @if ($event->isArchived())
+                                <x-ui.badge color="zinc" pill size="sm">Archived</x-ui.badge>
+                            @endif
                         </div>
 
                         @if ($event->bannerUrl())
@@ -66,7 +72,7 @@
                     <!-- Expandable Banner Preview -->
                     @if ($event->bannerUrl())
                         <div x-show="showBanner" x-collapse x-cloak class="mt-3 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
-                            <img src="{{ $event->bannerUrl() }}" alt="" class="aspect-[16/7] w-full object-cover" loading="lazy" onerror="this.onerror=null; this.closest('div').style.display='none';" />
+                            <x-media-image :value="$event->banner_path" preset="card" alt="" class="aspect-[16/7] w-full object-cover" />
                         </div>
                     @endif
 
@@ -97,19 +103,77 @@
                                 <button type="button" wire:click="activate({{ $event->id }})" class="cursor-pointer rounded-lg border border-[var(--border-hairline)] px-2.5 py-1 hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] transition">Set Active</button>
                             @endif
                             <button type="button" wire:click="editEvent({{ $event->id }})" class="cursor-pointer rounded-lg px-2.5 py-1 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] transition">Edit</button>
-                            @if ($event->id === $featuredEventId)
-                                <span class="rounded-lg bg-amber-500/10 px-2.5 py-1 text-amber-700 dark:text-amber-400">Featured on site</span>
-                            @elseif ($event->status === 'published')
-                                <button type="button" wire:click="featureEvent({{ $event->id }})" class="cursor-pointer rounded-lg px-2.5 py-1 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] transition">Feature on site</button>
+                            @if ($event->isArchived())
+                                <button type="button" wire:click="unarchiveEvent({{ $event->id }})" class="cursor-pointer rounded-lg px-2.5 py-1 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] transition">Unarchive</button>
+                            @else
+                                @if ($event->id === $featuredEventId)
+                                    <span class="rounded-lg bg-amber-500/10 px-2.5 py-1 text-amber-700 dark:text-amber-400">Featured on site</span>
+                                @elseif ($event->status === 'published')
+                                    <button type="button" wire:click="featureEvent({{ $event->id }})" class="cursor-pointer rounded-lg px-2.5 py-1 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] transition">Feature on site</button>
+                                @endif
+                                <button type="button" wire:click="togglePublished({{ $event->id }})" class="cursor-pointer rounded-lg px-2.5 py-1 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] transition">
+                                    {{ $event->status === 'published' ? 'Unpublish' : 'Publish' }}
+                                </button>
+                                <button type="button" wire:click="archiveEvent({{ $event->id }})" wire:confirm="Archive '{{ $event->title }}'? It leaves the public site and stops selling. Passes, ticket pages and reports keep working, and you can unarchive it." class="cursor-pointer rounded-lg px-2.5 py-1 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] transition">Archive</button>
                             @endif
-                            <button type="button" wire:click="togglePublished({{ $event->id }})" class="cursor-pointer rounded-lg px-2.5 py-1 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] transition">
-                                {{ $event->status === 'published' ? 'Unpublish' : 'Publish' }}
-                            </button>
-                            <button type="button" wire:click="deleteEvent({{ $event->id }})" wire:confirm="Delete '{{ $event->title }}'? This cannot be undone." class="ml-auto cursor-pointer rounded-lg px-2.5 py-1 text-rose-600 hover:bg-rose-500/10 transition">Delete</button>
+                            @if ($event->isCancelled())
+                                <a href="{{ route('admin.events.refunds', ['event' => $event->id]) }}" wire:navigate class="rounded-lg px-2.5 py-1 text-rose-700 hover:bg-rose-500/10 dark:text-rose-300 transition">Refund list</a>
+                            @else
+                                <button type="button" wire:click="confirmCancel({{ $event->id }})" class="cursor-pointer rounded-lg px-2.5 py-1 text-rose-600 hover:bg-rose-500/10 transition">Cancel event</button>
+                            @endif
+                            <button type="button" wire:click="confirmDelete({{ $event->id }})" class="ml-auto cursor-pointer rounded-lg px-2.5 py-1 text-rose-600 hover:bg-rose-500/10 transition">Delete</button>
                         </div>
                     </div>
                 </article>
             @endforeach
+        </div>
+    @endif
+
+    @if ($cancellingEventId !== null && ($cancelling = $events->firstWhere('id', $cancellingEventId)))
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs" @keydown.window.escape="$wire.closeCancel()">
+            <form wire:submit="cancelEvent({{ $cancelling->id }})" role="dialog" aria-modal="true" aria-labelledby="cancel-event-title" data-cancel-event class="w-full max-w-lg space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl">
+                <div>
+                    <h2 id="cancel-event-title" class="text-base font-bold">Cancel '{{ $cancelling->title }}'?</h2>
+                    <p class="mt-1 text-xs text-[var(--text-secondary)]">For an event that won't take place. Sales stop at once, the public page says it has been cancelled with your message, and its passes are refused at the gate. This can't be undone.</p>
+                </div>
+                <div>
+                    <label for="cancellation-message" class="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">Message to buyers <span class="text-rose-500">*</span></label>
+                    <textarea id="cancellation-message" wire:model="cancellationMessage" rows="4" maxlength="1000" placeholder="Why it is cancelled, and how refunds will be made." class="{{ $inputClass }}"></textarea>
+                    @error('cancellationMessage') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
+                </div>
+                <label class="flex items-start gap-2 text-xs">
+                    <input type="checkbox" wire:model="emailBuyers" class="mt-0.5" @disabled($cancellingBuyers === 0) />
+                    <span>
+                        Email this message to {{ $cancellingBuyers }} {{ \Illuminate\Support\Str::plural('buyer', $cancellingBuyers) }}.
+                        <span class="block text-[var(--text-tertiary)]">Sent within the daily email limit; a large list is spread over the next days.</span>
+                    </span>
+                </label>
+                <p class="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">Refunds are not automatic. Afterwards, the event's refund list shows every paid order and amount per {{ strtolower(auth()->user()?->zoneLabel() ?? 'zone') }}.</p>
+                <div class="flex justify-end gap-2 text-xs font-semibold">
+                    <button type="button" wire:click="closeCancel" class="cursor-pointer rounded-xl px-4 py-2 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]">Keep the event</button>
+                    <button type="submit" class="cursor-pointer rounded-xl bg-rose-600 px-4 py-2 text-white hover:bg-rose-700">Cancel the event</button>
+                </div>
+            </form>
+        </div>
+    @endif
+
+    @if ($deletingEventId !== null && ($deleting = $events->firstWhere('id', $deletingEventId)))
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs" @keydown.window.escape="$wire.cancelDelete()">
+            <form wire:submit="deleteEvent({{ $deleting->id }})" role="dialog" aria-modal="true" aria-labelledby="delete-event-title" data-delete-event class="w-full max-w-md space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl">
+                <div>
+                    <h2 id="delete-event-title" class="text-base font-bold">Delete '{{ $deleting->title }}'?</h2>
+                    <p class="mt-1 text-xs text-[var(--text-secondary)]">It has no orders, seat holds or passes. Its tiers, programme and banner are deleted too. This can't be undone.</p>
+                </div>
+                <div>
+                    <label for="delete-event-name" class="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">Type <strong class="select-all text-[var(--text-primary)]">{{ $deleting->title }}</strong> to confirm</label>
+                    <input id="delete-event-name" type="text" wire:model="deleteConfirmation" autocomplete="off" autofocus class="{{ $inputClass }}" />
+                    @error('deleteConfirmation') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
+                </div>
+                <div class="flex justify-end gap-2 text-xs font-semibold">
+                    <button type="button" wire:click="cancelDelete" class="cursor-pointer rounded-xl px-4 py-2 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]">Keep it</button>
+                    <button type="submit" class="cursor-pointer rounded-xl bg-rose-600 px-4 py-2 text-white hover:bg-rose-700">Delete event</button>
+                </div>
+            </form>
         </div>
     @endif
 
@@ -166,31 +230,26 @@
                     </div>
 
                     <div>
-                        <label for="event-banner" class="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">Banner Image <span class="font-normal text-[var(--text-tertiary)]">(JPG, PNG or WebP · max 4 MB)</span></label>
+                        <label for="event-banner" class="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">Banner Image</label>
                         <div class="flex items-center gap-3">
-                            <div class="aspect-[16/7] w-40 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] flex items-center justify-center relative">
-                                @if ($banner && in_array($banner->getMimeType(), ['image/jpeg', 'image/png', 'image/webp'], true))
-                                    <img src="{{ $banner->temporaryUrl() }}" alt="" class="size-full object-cover" />
-                                @elseif ($bannerUrlInput)
-                                    <span class="text-[10px] text-[var(--text-tertiary)] font-medium">Previewing…</span>
-                                    <img src="{{ $bannerUrlInput }}" alt="" class="absolute inset-0 size-full object-cover" onerror="this.remove();" />
+                            <div class="aspect-[16/7] w-40 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] flex items-center justify-center relative" data-banner-preview>
+                                @php $previewBanner = $this->pendingImage('banner') ?? (\App\Support\MediaUrl::isAcceptableLink($bannerUrlInput) ? $bannerUrlInput : null); @endphp
+                                @if ($previewBanner !== null)
+                                    <x-media-image :value="$previewBanner" preset="card" sizes="160px" class="absolute inset-0 size-full object-cover" />
                                 @elseif ($existingBannerUrl)
-                                    <span class="text-[10px] text-[var(--text-tertiary)] font-medium">No banner</span>
                                     <img src="{{ $existingBannerUrl }}" alt="" class="absolute inset-0 size-full object-cover" onerror="this.remove();" />
                                 @else
                                     <span class="text-[10px] text-[var(--text-tertiary)] font-medium">No banner</span>
                                 @endif
                             </div>
                             <div class="flex-1 space-y-2">
-                                <input id="event-banner" type="file" accept="image/jpeg,image/png,image/webp" wire:model="banner" class="text-xs text-[var(--text-secondary)] file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-[var(--bg-subtle)] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[var(--text-primary)]" />
+                                <x-image-upload field="banner" id="event-banner" label="Upload banner image" />
                                 <div class="flex items-center gap-2 text-[11px] text-[var(--text-tertiary)]">
                                     <span>or</span>
-                                    <input type="url" wire:model.live.debounce.300ms="bannerUrlInput" placeholder="…paste image URL (e.g. Unsplash, S3)" class="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1 text-xs text-[var(--text-primary)] focus:border-[var(--color-primary)] focus:outline-none" />
+                                    <input type="url" wire:model.live.debounce.300ms="bannerUrlInput" placeholder="…paste an https image link" class="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1 text-xs text-[var(--text-primary)] focus:border-[var(--color-primary)] focus:outline-none" />
                                 </div>
                             </div>
                         </div>
-                        <div wire:loading wire:target="banner" class="mt-1 text-[11px] text-[var(--text-tertiary)]">Uploading…</div>
-                        @error('banner') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
                         @error('bannerUrlInput') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
                     </div>
 

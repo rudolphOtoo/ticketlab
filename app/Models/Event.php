@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToOrganization;
+use App\Services\Media\ImagePreset;
 use App\Support\MediaUrl;
 use Carbon\CarbonImmutable;
 use Database\Factories\EventFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -25,6 +27,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $status
  * @property bool $is_public
  * @property array<string, mixed>|null $customization
+ * @property CarbonImmutable|null $archived_at
+ * @property CarbonImmutable|null $cancelled_at
+ * @property string|null $cancellation_message
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read Organization $organization
@@ -62,7 +67,54 @@ class Event extends Model
             'end_at' => 'datetime',
             'is_public' => 'boolean',
             'customization' => 'array',
+            'archived_at' => 'datetime',
+            'cancelled_at' => 'datetime',
         ];
+    }
+
+    public function isArchived(): bool
+    {
+        return $this->archived_at !== null;
+    }
+
+    public function isCancelled(): bool
+    {
+        return $this->cancelled_at !== null;
+    }
+
+    /**
+     * Why no pass may be sold now, online or at the cash desk, or null when sales are open.
+     */
+    public function salesClosedReason(): ?string
+    {
+        return match (true) {
+            !$this->organization->isActive() => 'Sales are closed because this organisation is unavailable.',
+            $this->isCancelled() => 'This event has been cancelled, so sales are closed.',
+            $this->isArchived() => 'This event is archived, so sales are closed.',
+            default => null,
+        };
+    }
+
+    /**
+     * Events the public may see: published and not archived. Use as ->where(Event::publiclyVisible(...)).
+     *
+     * @param Builder<self> $query
+     */
+    public static function publiclyVisible(Builder $query): void
+    {
+        $query->where('status', 'published')->whereNull('archived_at');
+    }
+
+    /**
+     * Events listed on the public site and in the directory: publicly visible, not cancelled, of an active
+     * organisation. A cancelled event's own page stays reachable, to tell buyers it was cancelled. Use as ->where(Event::listedPublicly(...)).
+     *
+     * @param Builder<self> $query
+     */
+    public static function listedPublicly(Builder $query): void
+    {
+        self::publiclyVisible($query);
+        $query->whereNull('cancelled_at')->whereIn('organization_id', Organization::activeIds());
     }
 
     /**
@@ -105,8 +157,22 @@ class Event extends Model
         return $this->hasMany(EventFormField::class)->orderBy('sort_order');
     }
 
-    public function bannerUrl(): ?string
+    /**
+     * Per-zone venue and schedule for this event.
+     *
+     * @return HasMany<EventZone, $this>
+     */
+    public function zones(): HasMany
     {
-        return MediaUrl::resolve($this->banner_path);
+        return $this->hasMany(EventZone::class);
+    }
+
+    /**
+     * The banner's URL at a preset size ("hero" or "card"; Cloudinary scales it, never up). For a srcset, render
+     * <x-media-image :value="$event->banner_path"> instead.
+     */
+    public function bannerUrl(ImagePreset|string $size = ImagePreset::Hero): ?string
+    {
+        return MediaUrl::resolve($this->banner_path, $size);
     }
 }

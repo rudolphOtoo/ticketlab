@@ -123,6 +123,69 @@
 
     </div>
 
+    <!-- Email: today's sends against the provider's daily cap (config mail.quota) -->
+    <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-2xs" data-mail-health>
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+                <p class="text-xs font-semibold text-[var(--text-secondary)]">Emails today</p>
+                <p class="mt-1 text-xl font-black tracking-tight {{ $mail['warn'] ? 'text-amber-700 dark:text-amber-400' : 'text-[var(--text-primary)]' }}">
+                    {{ $mail['sent'] }} <span class="text-sm font-semibold text-[var(--text-tertiary)]">/ {{ $mail['limit'] }}</span>
+                </p>
+            </div>
+            <ul class="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--text-tertiary)]">
+                @foreach ($mail['categories'] as $category)
+                    <li>{{ $category['label'] }}: <span class="font-semibold text-[var(--text-secondary)]">{{ $category['sent'] }}</span>@if ($category['ceiling'] !== null) <span>(up to {{ $category['ceiling'] }})</span>@endif</li>
+                @endforeach
+            </ul>
+            <ul class="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                <li class="{{ $mail['tickets_waiting'] > 0 ? 'font-bold text-amber-700 dark:text-amber-400' : 'text-[var(--text-tertiary)]' }}">
+                    {{ $mail['tickets_waiting'] }} ticket {{ $mail['tickets_waiting'] === 1 ? 'email' : 'emails' }} waiting
+                </li>
+                <li class="{{ $mail['tickets_failed'] > 0 ? 'font-bold text-rose-500' : 'text-[var(--text-tertiary)]' }}">
+                    {{ $mail['tickets_failed'] }} given up
+                </li>
+                <li class="{{ $mail['deferred'] > 0 ? 'font-bold text-amber-700 dark:text-amber-400' : 'text-[var(--text-tertiary)]' }}">
+                    {{ $mail['deferred'] }} moved to tomorrow
+                </li>
+            </ul>
+        </div>
+        @if ($mail['reserve_note'])
+            <p class="mt-2 text-[11px] text-[var(--text-tertiary)]">{{ $mail['reserve_note'] }} "Up to" counts every email sent today.</p>
+        @endif
+        <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--bg-subtle)]" role="progressbar" aria-label="Daily email limit used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ min(100, $mail['percent']) }}">
+            <div class="h-full rounded-full {{ $mail['warn'] ? 'bg-amber-500' : 'bg-emerald-500' }}" style="width: {{ min(100, $mail['percent']) }}%"></div>
+        </div>
+    </div>
+
+    <!-- Scheduler: cron-job.org calls /api/run-scheduler every 5 minutes; each call is a scheduler_runs row -->
+    <div class="rounded-2xl border p-4 shadow-2xs {{ $scheduler['stale'] ? 'border-amber-500/40 bg-amber-500/5' : 'border-[var(--border-hairline)] bg-[var(--bg-surface)]' }}" data-scheduler-health>
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+                <p class="text-xs font-semibold text-[var(--text-secondary)]">Scheduler</p>
+                <p class="mt-1 text-sm font-bold text-[var(--text-primary)]">
+                    @if ($scheduler['recorded'])
+                        Last run {{ $scheduler['last_ago'] }} <span class="font-semibold text-[var(--text-tertiary)]">({{ $scheduler['last_status'] }})</span>
+                    @else
+                        No run recorded yet
+                    @endif
+                </p>
+            </div>
+            <ul class="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                <li class="text-[var(--text-tertiary)]">
+                    Last successful run: <span class="font-semibold text-[var(--text-secondary)]">{{ $scheduler['last_ok_ago'] ?? 'never' }}</span>
+                </li>
+                <li class="{{ $scheduler['errors_today'] > 0 ? 'font-bold text-rose-500' : 'text-[var(--text-tertiary)]' }}">
+                    {{ $scheduler['errors_today'] }} {{ $scheduler['errors_today'] === 1 ? 'error' : 'errors' }} in the last 24 hours
+                </li>
+            </ul>
+        </div>
+        @if ($scheduler['stale'])
+            <p class="mt-2 text-[11px] font-bold text-amber-700 dark:text-amber-400" role="alert">
+                No successful scheduler run in the last {{ $scheduler['stale_after_minutes'] }} minutes: holds, owed ticket emails and stuck payments are waiting. Check the cron-job.org job and its last response.
+            </p>
+        @endif
+    </div>
+
     <!-- Runtime Deployment Engine (Dynamic Dual-Mode Controller) -->
     <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6 shadow-2xs space-y-5">
         <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
@@ -256,6 +319,11 @@
                 <p class="text-xs text-[var(--text-secondary)] mt-0.5">Inspect organization footprints, monitor active portals, and access tenant control panels.</p>
             </div>
 
+            <label class="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                <input type="checkbox" wire:model.live="showArchivedTenants" data-show-archived />
+                Show archived
+            </label>
+
             <div class="relative w-full sm:w-72">
                 <input
                     type="search"
@@ -321,16 +389,15 @@
                                     >
                                         <span>Inspect</span>
                                     </button>
-
-                                    <button
-                                        type="button"
-                                        wire:click="jumpToTenantAdmin({{ $tenant->id }})"
+                                    <a
+                                        href="{{ route('platform.organizations.edit', $tenant) }}"
+                                        wire:navigate
                                         class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold hover:opacity-95 transition active:scale-[0.97] cursor-pointer"
-                                        title="Jump into Tenant Admin Console"
+                                        title="Edit organisation"
                                     >
-                                        <span>Admin</span>
+                                        <span>Edit</span>
                                         <span>→</span>
-                                    </button>
+                                    </a>
                                 </div>
                             </td>
                         </tr>
@@ -448,14 +515,14 @@
                 </div>
 
                 <div class="pt-4 border-t border-[var(--border-hairline)] flex items-center justify-between">
-                    <button
-                        type="button"
-                        wire:click="jumpToTenantAdmin({{ $selectedTenant->id }})"
+                    <a
+                        href="{{ route('platform.organizations.edit', $selectedTenant) }}"
+                        wire:navigate
                         class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold hover:opacity-95 transition active:scale-[0.97] cursor-pointer"
                     >
-                        <span>Access Admin Dashboard</span>
+                        <span>Edit organisation</span>
                         <span>→</span>
-                    </button>
+                    </a>
 
                     <button
                         type="button"

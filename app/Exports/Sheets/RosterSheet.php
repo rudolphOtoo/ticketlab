@@ -117,9 +117,37 @@ final class RosterSheet implements
                 $sheet = $event->sheet->getDelegate();
                 $lastColumn = $sheet->getHighestColumn();
                 $lastRow = max(2, $sheet->getHighestRow());
+                $lastColumnIndex = Coordinate::columnIndexFromString($lastColumn);
 
                 $sheet->freezePane('A2');
                 $sheet->setAutoFilter("A1:{$lastColumn}{$lastRow}");
+                $sheet->getDefaultRowDimension()->setRowHeight(18);
+                $sheet->getRowDimension(1)->setRowHeight(22);
+                $sheet->getStyle("A1:{$lastColumn}{$lastRow}")->getAlignment()->setVertical('top');
+                $sheet->getStyle("A1:{$lastColumn}1")->getAlignment()->setWrapText(true);
+
+                for ($column = 1; $column <= $lastColumnIndex; $column++) {
+                    $letter = Coordinate::stringFromColumnIndex($column);
+                    $dimension = $sheet->getColumnDimension($letter);
+                    $dimension->setAutoSize(false);
+
+                    $width = match (true) {
+                        $column === 1 => 12,
+                        $column === 2, $column === 8 => 24,
+                        $column === 3 => 28,
+                        $column === 4 => 16,
+                        $column === 5, $column === 10 => 20,
+                        $column === 6 => 18,
+                        $column === 7, $column === 9 => 14,
+                        default => 28,
+                    };
+
+                    $dimension->setWidth($width);
+
+                    if ($column > 10) {
+                        $sheet->getStyle("{$letter}2:{$letter}{$lastRow}")->getAlignment()->setWrapText(true);
+                    }
+                }
 
                 // One banding rule for the whole table instead of a style per row, so large rosters stay light.
                 $band = new Conditional()

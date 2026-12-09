@@ -54,7 +54,7 @@
                         Streaming Attendee Master Roster
                     </h3>
                     <p class="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                        The CSV streams rows straight to your download, so large events export without slowing the server. The Excel report adds a styled roster and a dashboard with revenue-by-zone and check-in charts. Each custom registration question becomes its own column (e.g. Bus Route, T-Shirt, Dietary).
+                        The CSV streams rows straight to your download, so large events export without slowing the server. The Excel report adds a styled roster, a revenue dashboard, an offerings audit trail and a day-by-day breakdown. Each custom registration question becomes its own column (e.g. Bus Route, T-Shirt, Dietary).
                     </p>
                 </div>
 

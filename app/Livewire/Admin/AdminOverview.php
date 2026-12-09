@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin;
 
-use App\Enums\OrderStatus;
-use App\Models\Attendee;
-use App\Models\Order;
+use App\Models\Organization;
 use App\Models\TicketType;
 use App\Models\User;
+use App\Reports\EventFinancials;
 use App\Support\ActiveEvent;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
@@ -27,31 +26,45 @@ class AdminOverview extends Component
         $zoneId = $user instanceof User ? $user->subdivision_id : null;
 
         $stats = ['sold' => 0, 'capacity' => 0, 'checked_in' => 0, 'revenue' => 0.0];
+        $financials = null;
 
         if ($event !== null) {
-            $tierIds = TicketType::query()->select('id')->where('event_id', $event->id);
-            $attendees = Attendee::query()
-                ->where('organization_id', $event->organization_id)
-                ->whereIn('ticket_type_id', $tierIds)
-                ->when($zoneId, static fn($query, int $zone) => $query->where('subdivision_id', $zone));
+            $financials = EventFinancials::for($event->organization_id, $event->id, $zoneId);
 
             $stats = [
-                'sold' => (clone $attendees)->count(),
+                'sold' => $financials->passes(),
                 'capacity' => (int) TicketType::query()->where('event_id', $event->id)->sum('total_capacity'),
-                'checked_in' => (clone $attendees)->whereNotNull('checked_in_at')->count(),
-                'revenue' => (float) Order::query()
-                    ->where('organization_id', $event->organization_id)
-                    ->where('payment_status', OrderStatus::Paid->value)
-                    ->when($zoneId, static fn($query, int $zone) => $query->where('subdivision_id', $zone))
-                    ->whereHas('attendees', static fn($query) => $query->whereIn('ticket_type_id', $tierIds))
-                    ->sum('gross_amount'),
+                'checked_in' => $financials->checkedIn(),
+                'revenue' => $financials->grandTotal(),
             ];
         }
+
+        $organization = $user instanceof User && $user->organization_id !== null
+            ? Organization::query()->find($user->organization_id)
+            : null;
 
         return view('livewire.admin.admin-overview', [
             'user' => $user,
             'event' => $event,
             'stats' => $stats,
+            'pendingOrganization' => $organization?->status->isPending() ? $organization : null,
+            // Organisation-wide admins get every zone side by side; a zone admin's figures above are already theirs.
+            'zoneRows' => $financials === null || $zoneId !== null ? [] : $this->zoneRows($financials),
         ]);
+    }
+
+    /**
+     * Passes, check-ins and grand revenue per zone for one event, including a "No zone" row when such sales exist.
+     *
+     * @return list<array{name: string, sold: int, checked_in: int, revenue: float}>
+     */
+    private function zoneRows(EventFinancials $financials): array
+    {
+        return array_map(static fn(array $zone): array => [
+            'name' => $zone['name'],
+            'sold' => $zone['passes'],
+            'checked_in' => $zone['checked_in'],
+            'revenue' => $zone['grand_total'],
+        ], $financials->zoneRows);
     }
 }

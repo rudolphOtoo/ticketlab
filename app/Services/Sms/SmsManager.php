@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Sms;
 
+use App\Services\Sms\Arkesel\ArkeselClient;
 use App\Services\Sms\Contracts\SmsGatewayInterface;
+use App\Services\Sms\Drivers\ArkeselSmsGateway;
 use App\Services\Sms\Drivers\LogSmsGateway;
 use App\Services\Sms\Drivers\MnotifySmsGateway;
 use App\Services\Sms\Drivers\NullSmsGateway;
@@ -50,6 +52,7 @@ class SmsManager implements SmsGatewayInterface
 
         return match ($driver) {
             'log' => new LogSmsGateway((string) config('sms.drivers.log.channel', 'single'), $enabled),
+            'arkesel' => new ArkeselSmsGateway($this->app->make(ArkeselClient::class), $enabled),
             'mnotify' => new MnotifySmsGateway(
                 (string) config('sms.drivers.mnotify.api_key', ''),
                 $senderId,

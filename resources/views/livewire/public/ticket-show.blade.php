@@ -4,8 +4,8 @@
     <header class="ticket-print-brand border-b border-zinc-200 bg-white">
         <div class="mx-auto flex max-w-3xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
             <div class="flex items-center gap-3">
-                @if ($organization->logo_url)
-                    <img src="{{ $organization->logo_url }}" alt="{{ $organization->name }}" class="h-10 w-10 rounded-full object-cover">
+                @if ($organization->logoUrl())
+                    <img src="{{ $organization->logoUrl() }}" alt="{{ $organization->name }}" class="h-10 w-10 rounded-full object-cover">
                 @else
                     <div class="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-900 text-sm font-semibold text-white">
                         {{ $organization->initials() }}
@@ -30,9 +30,15 @@
                 <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">{{ $event?->title ?? 'Event ticket' }}</h1>
                 @if ($event)
                     <p class="mt-2 text-sm text-zinc-300">
-                        {{ $event->start_at->format('D, j M Y · g:i A') }}
-                        @if ($event->venue)
-                            · {{ $event->venue }}
+                        {{ $venue->startAt->format('D, j M Y · g:i A') }}
+                        @if ($venue->place())
+                            · {{ $venue->place() }}
+                        @endif
+                        @if ($venue->zone)
+                            · {{ $organization->subdivision_label }}: {{ $venue->zone->name }}
+                        @endif
+                        @if ($venue->mapUrl)
+                            · <a href="{{ $venue->mapUrl }}" target="_blank" rel="noopener noreferrer" class="underline">Map</a>
                         @endif
                     </p>
                 @endif
@@ -42,6 +48,15 @@
             </div>
 
             <div class="p-6 sm:p-8">
+                @if ($event?->isCancelled())
+                    <div role="alert" data-event-cancelled class="mb-6 rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm leading-6 text-rose-950">
+                        <p class="font-semibold">This event has been cancelled</p>
+                        @if (filled($event->cancellation_message))
+                            <p class="mt-1 whitespace-pre-line">{{ $event->cancellation_message }}</p>
+                        @endif
+                        <p class="mt-1 text-rose-800">These passes are no longer valid for entry. Keep this page: your order reference is {{ $order->reference }}.</p>
+                    </div>
+                @endif
                 @if (! $isPaid)
                     <div class="rounded-2xl bg-amber-50 p-5 text-sm leading-6 text-amber-900">
                         <p class="font-semibold">We have not received payment confirmation yet.</p>
@@ -52,6 +67,92 @@
                         Your payment is confirmed, but your passes are still being generated. Please refresh in a moment.
                     </div>
                 @else
+                    @if ($zoneMessage)
+                        <p class="mb-4 rounded-2xl bg-emerald-50 p-4 text-sm font-medium text-emerald-900" data-zone-message>{{ $zoneMessage }}</p>
+                    @endif
+
+                    @if ($zoneChoices !== [])
+                        <div class="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950" data-choose-zone>
+                            <p class="font-semibold">Choose your {{ strtolower($organization->subdivision_label) }}</p>
+                            <p class="mt-1 text-amber-900/80">Your {{ $attendees->count() === 1 ? 'pass needs' : 'passes need' }} a {{ strtolower($organization->subdivision_label) }} before the gate can admit you. Pick the one you will attend. <strong>You can only choose once.</strong></p>
+                            <ul class="mt-4 grid gap-2">
+                                @foreach ($zoneChoices as $choice)
+                                    <li>
+                                        <button
+                                            type="button"
+                                            wire:click="chooseZone({{ $choice['id'] }})"
+                                            wire:confirm="Attend {{ $choice['name'] }}? This cannot be changed later."
+                                            class="w-full cursor-pointer rounded-xl border border-amber-300 bg-white px-4 py-3 text-left hover:border-amber-500"
+                                        >
+                                            <span class="block font-semibold">{{ $choice['name'] }}</span>
+                                            <span class="block text-xs text-zinc-600">{{ $choice['venue']->startAt->format('D, j M Y · g:i A') }}@if ($choice['venue']->place()) · {{ $choice['venue']->place() }}@endif</span>
+                                        </button>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+
+                    <section class="no-print mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-950" data-your-ticket>
+                        <p class="text-base font-semibold">This page is your ticket</p>
+                        <p class="mt-1 text-emerald-900/80">Show the QR {{ $attendees->count() === 1 ? 'code' : 'codes' }} below at the gate, from this page or the PDF. Save the link or the PDF now; the email is only a backup copy.</p>
+
+                        <div class="mt-4 flex flex-col gap-2 sm:flex-row" x-data="{ copied: false }">
+                            <input
+                                type="text"
+                                readonly
+                                value="{{ $ticketUrl }}"
+                                aria-label="Your ticket link"
+                                class="min-w-0 flex-1 rounded-xl border border-emerald-300 bg-white px-3 py-2.5 font-mono text-xs text-zinc-800"
+                                x-ref="link"
+                                x-on:focus="$event.target.select()"
+                                data-ticket-link
+                            >
+                            <button
+                                type="button"
+                                class="cursor-pointer rounded-xl border border-emerald-400 bg-white px-4 py-2.5 font-semibold text-emerald-900 hover:bg-emerald-100"
+                                x-on:click="navigator.clipboard?.writeText($refs.link.value).then(() => { copied = true; setTimeout(() => copied = false, 2000) })"
+                                x-text="copied ? 'Copied' : 'Copy link'"
+                            >Copy link</button>
+                            <a href="{{ route('public.tickets.pdf', ['order' => $order->reference]) }}" download class="rounded-xl bg-emerald-700 px-4 py-2.5 text-center font-semibold text-white hover:bg-emerald-800">
+                                Download PDF
+                            </a>
+                        </div>
+
+                        <div class="mt-4 flex flex-col gap-2 border-t border-emerald-200 pt-4 sm:flex-row sm:items-center sm:justify-between">
+                            <p class="text-emerald-900/80" data-email-status="{{ $emailStatus['state'] }}">
+                                @switch($emailStatus['state'])
+                                    @case('sent')
+                                        A copy was emailed to <strong>{{ $order->customer_email }}</strong>{{ $emailStatus['at'] ? ' on '.$emailStatus['at']->format('j M, g:i A') : '' }}.
+                                        @break
+                                    @case('sending')
+                                        A copy is on its way to <strong>{{ $order->customer_email }}</strong>.
+                                        @break
+                                    @case('tomorrow')
+                                        Today's email limit is reached, so the copy to <strong>{{ $order->customer_email }}</strong> goes out after midnight. Your ticket works now, here and in the PDF.
+                                        @break
+                                    @case('failed')
+                                        We couldn't email a copy to <strong>{{ $order->customer_email }}</strong>. Your ticket works here and in the PDF.
+                                        @break
+                                    @default
+                                        Your ticket works here and in the PDF.
+                                @endswitch
+                            </p>
+                            <button
+                                type="button"
+                                wire:click="resendTicket"
+                                wire:loading.attr="disabled"
+                                class="cursor-pointer whitespace-nowrap rounded-xl border border-emerald-400 bg-white px-4 py-2.5 font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-60"
+                            >
+                                Resend my ticket
+                            </button>
+                        </div>
+
+                        @if ($resendMessage)
+                            <p class="mt-3 font-medium" role="status" data-resend-message>{{ $resendMessage }}</p>
+                        @endif
+                    </section>
+
                     <div class="space-y-5">
                         @foreach ($attendees as $attendee)
                             <article class="ticket-card overflow-hidden rounded-2xl border border-zinc-200">

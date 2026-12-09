@@ -15,12 +15,17 @@ use App\Services\Payment\OrderFulfillmentService;
 use App\Services\Payment\PaystackCheckout;
 use App\Services\Payment\PaystackCheckoutException;
 use App\Services\Payment\PaystackGateway;
+use App\Services\Payment\PaystackSubaccountResolver;
 use App\Services\Payment\PendingOrderService;
 use App\Services\PaystackFeeCalculator;
 use App\Services\Reservation\TicketReservationService;
 use App\Services\Reservation\TicketSoldOutException;
+use App\Services\Reservation\ZoneCapacity;
+use App\Support\OrganizationAvailability;
+use App\Support\ZoneVenue;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -37,6 +42,11 @@ use Throwable;
 class EventShow extends Component
 {
     private const int CHECKOUTS_PER_WINDOW = 15;
+
+    private const int MAX_PER_ORDER = 20;
+
+    /** Shown when Pay is refused because the page was out of date; the browser then gets fresh data. */
+    public const string CHANGED_MESSAGE = 'Prices or seats changed. Please review.';
 
     #[Locked]
     public int $organizationId;
@@ -56,13 +66,17 @@ class EventShow extends Component
 
     public ?int $subdivisionId = null;
 
+    /**
+     * The total (in pesewas) the buyer saw in the browser when they pressed Pay. Display only: the server prices the
+     * order itself and refuses to continue if the two disagree, so nobody is charged an amount they were not shown.
+     */
+    public ?int $clientTotalPesewas = null;
+
     public string $customerName = '';
 
     public string $customerEmail = '';
 
     public string $customerPhone = '';
-
-    public bool $checkoutOpen = false;
 
     public ?string $orderReference = null;
 
@@ -93,12 +107,13 @@ class EventShow extends Component
     public function mount(string $org_slug, string $event_slug): void
     {
         $organization = Organization::query()->where('slug', $org_slug)->firstOrFail();
+        OrganizationAvailability::ensure($organization);
 
         $event = Event::query()
             ->with('ticketTypes')
             ->where('organization_id', $organization->id)
             ->where('slug', $event_slug)
-            ->where('status', 'published')
+            ->where(Event::publiclyVisible(...))
             ->firstOrFail();
 
         $this->organizationId = $organization->id;
@@ -112,70 +127,8 @@ class EventShow extends Component
             ->first();
 
         $this->ticketTypeId = $defaultTicket?->id;
-        $this->subdivisionId = $organization->subdivisions()->orderBy('name')->value('id');
-    }
-
-    public function selectTicketType(int $ticketTypeId): void
-    {
-        $ticketType = $this->event()->ticketTypes->firstWhere('id', $ticketTypeId);
-
-        if ($ticketType === null || !$ticketType->isOnSale()) {
-            return;
-        }
-
-        $this->ticketTypeId = $ticketType->id;
-
-        $available = $ticketType->available_quantity;
-        if ($available > 0 && $this->quantity > $available) {
-            $this->quantity = min(20, $available);
-        }
-
-        $this->resetValidation('ticketTypeId');
-    }
-
-    public function incrementQuantity(): void
-    {
-        $ticketType = $this->selectedTicketType();
-        $maximum = $ticketType === null ? 20 : $ticketType->available_quantity;
-        $maximum = max(1, min(20, $maximum));
-
-        if ($this->quantity < $maximum) {
-            $this->quantity++;
-            $this->resetValidation('quantity');
-        }
-    }
-
-    public function decrementQuantity(): void
-    {
-        $this->quantity = max(1, $this->quantity - 1);
-        $this->resetValidation('quantity');
-    }
-
-    public function updatedQuantity(mixed $value): void
-    {
-        $quantity = (int) $value;
-        $ticketType = $this->selectedTicketType();
-        $maximum = $ticketType->available_quantity ?? 20;
-        $maximum = max(1, min(20, $maximum));
-
-        $this->quantity = max(1, min($quantity, $maximum));
-    }
-
-    public function openCheckout(): void
-    {
-        if ($this->selectedTicketType() === null) {
-            $this->addError('ticketTypeId', 'Select a ticket tier before continuing.');
-
-            return;
-        }
-
-        $this->checkoutOpen = true;
-        $this->resetValidation();
-    }
-
-    public function closeCheckout(): void
-    {
-        $this->checkoutOpen = false;
+        // No zone is pre-selected: the buyer must choose the zone they attend (and whose account is paid).
+        $this->subdivisionId = null;
     }
 
     public function startCheckout(
@@ -183,12 +136,12 @@ class EventShow extends Component
         ?PendingOrderService $pendingOrders = null,
     ): void {
         $pendingOrders ??= app(PendingOrderService::class);
-        $event = $this->event();
+        $event = $this->eventOnSale();
         $organization = $event->organization;
         // Only the questions the buyer was shown: a switched-off required field must never block checkout.
         $formFields = $event->formFields->where('is_active', true)->values();
 
-        $validated = $this->validate(...$this->checkoutRules($formFields));
+        $validated = $this->validate(...$this->checkoutRules($formFields, $organization));
 
         if ($this->checkoutThrottled()) {
             $this->addError('payment', 'Too many checkout attempts. Please wait a few minutes and try again.');
@@ -200,21 +153,17 @@ class EventShow extends Component
         $ticketType = $this->checkoutTicketType($event, (int) $validated['ticketTypeId']);
         $subdivision = $this->checkoutSubdivision($organization, $validated['subdivisionId'] ?? null);
 
-        try {
-            $reservation = $reservations->holdOrReuse(
-                $ticketType,
-                $quantity,
-                $this->checkoutSessionId(),
-                $subdivision?->id,
-            );
-        } catch (TicketSoldOutException $exception) {
-            $this->addError('quantity', $exception->getMessage());
-            $this->dispatch('ticket-hold-failed');
-
+        if ($this->pageWasOutOfDate($ticketType, $quantity, $organization)) {
             return;
-        } catch (InvalidArgumentException $exception) {
-            $this->addError('subdivisionId', $exception->getMessage());
+        }
 
+        if ($this->zoneCannotBePaid($ticketType, $subdivision)) {
+            return;
+        }
+
+        $reservation = $this->holdSeats($reservations, $ticketType, $quantity, $subdivision);
+
+        if ($reservation === null) {
             return;
         }
 
@@ -253,7 +202,7 @@ class EventShow extends Component
 
         try {
             $paystack = app(PaystackGateway::class);
-            $verification = $paystack->verify($reference);
+            $verification = $paystack->verify($reference, Organization::query()->find($order->organization_id));
 
             if ($paystack->isSuccessful($verification)) {
                 app(OrderFulfillmentService::class)->fulfill($order, $verification);
@@ -274,30 +223,6 @@ class EventShow extends Component
         $this->flashMessage = 'Payment cancelled. Your seats remain reserved for 15 minutes.';
     }
 
-    public function availabilityBadge(TicketType $ticketType): string
-    {
-        if (!$ticketType->isOnSale()) {
-            return $ticketType->sales_start_at?->isFuture() === true ? 'Coming Soon' : 'Sales Closed';
-        }
-
-        if ($ticketType->available_quantity <= 0) {
-            return 'Sold Out';
-        }
-
-        $limitedThreshold = max(10, (int) ceil($ticketType->total_capacity * 0.2));
-
-        return $ticketType->available_quantity <= $limitedThreshold ? 'Limited' : 'Available';
-    }
-
-    public function availabilityBadgeClass(TicketType $ticketType): string
-    {
-        return match ($this->availabilityBadge($ticketType)) {
-            'Sold Out', 'Sales Closed', 'Coming Soon' => 'bg-zinc-200 text-zinc-600',
-            'Limited' => 'bg-amber-100 text-amber-800',
-            default => 'bg-emerald-100 text-emerald-800',
-        };
-    }
-
     public function render(): View
     {
         $event = $this->event();
@@ -307,11 +232,14 @@ class EventShow extends Component
         // Paused tiers are hidden; tiers outside their sales window stay visible but cannot be selected.
         $ticketTypes = $event->ticketTypes->where('is_active', true)->sortBy('price')->values();
 
-        $selectedTicketType = $ticketTypes->firstWhere('id', $this->ticketTypeId);
+        $subdivisions = $organization->subdivisions->sortBy('name')->values();
+        // Each zone meets at its own venue (and possibly date), so buyers see them all before choosing.
+        $zoneVenues = $subdivisions->mapWithKeys(static fn(Subdivision $zone): array => [
+            $zone->id => ZoneVenue::for($event, $zone),
+        ]);
 
-        $subtotal = $selectedTicketType === null ? 0.0 : round((float) $selectedTicketType->price * $this->quantity, 2);
-
-        $breakdown = PaystackFeeCalculator::breakdown($subtotal, $this->platformFee($organization));
+        $checkout = $this->clientCheckout($event, $ticketTypes, $subdivisions, $organization);
+        $initialTicket = collect($checkout['tiers'])->firstWhere('id', $this->ticketTypeId);
 
         $speakers = $event->speakers;
         $schedules = $event->schedules;
@@ -332,6 +260,12 @@ class EventShow extends Component
             : 'Day 1');
 
         $formFields = $event->formFields;
+        $orderFormFields = $formFields
+            ->filter(static fn(EventFormField $field): bool => $field->isPerOrder())
+            ->values();
+        $attendeeFormFields = $formFields
+            ->filter(static fn(EventFormField $field): bool => $field->isPerAttendee())
+            ->values();
         $customization = is_array($event->customization) ? $event->customization : [];
         $viewingSpeaker = $this->viewingSpeakerId !== null
             ? $speakers->firstWhere('id', $this->viewingSpeakerId)
@@ -341,23 +275,188 @@ class EventShow extends Component
             'organization' => $organization,
             'event' => $event,
             'ticketTypes' => $ticketTypes,
-            'subdivisions' => $organization->subdivisions->sortBy('name')->values(),
-            'selectedTicketType' => $selectedTicketType,
-            'subtotal' => $subtotal,
-            'breakdown' => $breakdown,
+            'subdivisions' => $subdivisions,
+            // Each zone meets at its own venue (and possibly date), so buyers see them all before choosing.
+            'zoneVenues' => $zoneVenues,
+            'checkout' => $checkout,
+            // First paint before Alpine starts (and for crawlers); Alpine takes over from the same numbers.
+            'initialTicket' => $initialTicket,
+            'initialTotals' => PaystackFeeCalculator::breakdown(
+                (($initialTicket['price'] ?? 0) * $this->quantity) / 100,
+                $this->platformFee($organization),
+            ),
             'speakers' => $speakers,
             'schedules' => $schedules,
             'scheduleDays' => $scheduleDays,
             'faqs' => $faqs,
             'formFields' => $formFields,
+            'orderFormFields' => $orderFormFields,
+            'attendeeFormFields' => $attendeeFormFields,
+            'maxPerOrder' => self::MAX_PER_ORDER,
             'customization' => $customization,
             'viewingSpeaker' => $viewingSpeaker,
         ]);
     }
 
     /**
+     * Everything the browser needs to choose a tier, zone and quantity and show the total without a server round trip:
+     * prices in pesewas, seats left per tier per zone, and the fee formula's constants. Display only; startCheckout()
+     * re-checks every value.
+     *
+     * @param Collection<int, TicketType> $ticketTypes
+     * @param SupportCollection<int, Subdivision> $zones
+     *
+     * @return array{
+     *     tiers: list<array{id: int, name: string, price: int, onSale: bool, status: ?string, limitedAt: int, seats: array<int, int>}>,
+     *     zones: list<array{id: int, name: string, when: string, place: ?string}>,
+     *     zoneRequired: bool,
+     *     zoneLabel: string,
+     *     maxPerOrder: int,
+     *     fee: array{basis: int, scale: int, platformFee: int},
+     *     initial: array{ticketId: ?int, quantity: int, zoneId: ?int}
+     * }
+     */
+    private function clientCheckout(
+        Event $event,
+        Collection $ticketTypes,
+        SupportCollection $zones,
+        Organization $organization,
+    ): array {
+        $zoneIds = array_values($zones->map(static fn(Subdivision $zone): int => $zone->id)->all());
+        $seats = app(ZoneCapacity::class)->sellableGrid($ticketTypes, $zoneIds);
+
+        return [
+            'tiers' => array_values(
+                $ticketTypes->map(static fn(TicketType $tier): array => [
+                    'id' => $tier->id,
+                    'name' => $tier->name,
+                    'price' => PaystackFeeCalculator::toPesewas($tier->price),
+                    'onSale' => $tier->isOnSale(),
+                    // Shown instead of a seat badge while the tier is outside its sales window.
+                    'status' => match (true) {
+                        $tier->isOnSale() => null,
+                        $tier->sales_start_at?->isFuture() === true => 'Coming Soon',
+                        default => 'Sales Closed',
+                    },
+                    'limitedAt' => max(10, (int) ceil($tier->total_capacity * 0.2)),
+                    'seats' => $seats[$tier->id] ?? [0 => 0],
+                ])->all(),
+            ),
+            'zones' => array_values(
+                $zones->map(static function (Subdivision $zone) use ($event): array {
+                    // Reads the event's eager-loaded zone rows; no query per zone.
+                    $venue = ZoneVenue::for($event, $zone);
+
+                    return [
+                        'id' => $zone->id,
+                        'name' => $zone->name,
+                        'when' => $venue->when(),
+                        'place' => $venue->place(),
+                    ];
+                })->all(),
+            ),
+            'zoneRequired' => $zones->isNotEmpty(),
+            'zoneLabel' => strtolower($organization->subdivision_label),
+            'maxPerOrder' => self::MAX_PER_ORDER,
+            'fee' => [
+                'basis' => PaystackFeeCalculator::DENOMINATOR_BASIS,
+                'scale' => PaystackFeeCalculator::SCALE,
+                'platformFee' => PaystackFeeCalculator::toPesewas($this->platformFee($organization)),
+            ],
+            'initial' => [
+                'ticketId' => $this->ticketTypeId,
+                'quantity' => $this->quantity,
+                'zoneId' => $this->subdivisionId,
+            ],
+        ];
+    }
+
+    /**
+     * True (and the buyer is sent fresh data) when the tier went off sale or the price changed since the page loaded.
+     */
+    private function pageWasOutOfDate(TicketType $ticketType, int $quantity, Organization $organization): bool
+    {
+        if (!$ticketType->isOnSale()) {
+            $this->pricesOrSeatsChanged('ticketTypeId', 'This ticket tier is not on sale right now.');
+
+            return true;
+        }
+
+        if ($this->shownTotalDiffers($ticketType, $quantity, $organization)) {
+            $this->pricesOrSeatsChanged('clientTotalPesewas');
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Refuses when the total the buyer was shown is not what the server would charge (a tampered page, or prices
+     * changed since the page loaded). Nothing is held and no transaction is opened.
+     */
+    private function shownTotalDiffers(TicketType $ticketType, int $quantity, Organization $organization): bool
+    {
+        $expected = PaystackFeeCalculator::grossPesewas(
+            round((float) $ticketType->price * $quantity, precision: 2),
+            $this->platformFee($organization),
+        );
+
+        if ($this->clientTotalPesewas === $expected) {
+            return false;
+        }
+
+        Log::notice('Checkout refused: the total shown in the browser differs from the server price.', [
+            'event_id' => $this->eventId,
+            'ticket_type_id' => $ticketType->id,
+            'quantity' => $quantity,
+            'shown_pesewas' => $this->clientTotalPesewas,
+            'expected_pesewas' => $expected,
+        ]);
+
+        return true;
+    }
+
+    /**
+     * Pay was refused because the page was out of date (a price, the seats left or a sales window changed after it
+     * loaded). Tells the buyer, and sends the browser the current prices and seats: the page keeps their tier, zone
+     * and quantity (trimmed to what is left) and shows the new total, ready to pay again.
+     */
+    private function pricesOrSeatsChanged(string $field, ?string $reason = null): void
+    {
+        $this->addError($field, trim(self::CHANGED_MESSAGE . ' ' . ($reason ?? '')));
+
+        $event = $this->event();
+        // The tiers loaded at the start of this request may predate the change that caused the refusal.
+        $event->load('ticketTypes');
+        $organization = $event->organization;
+
+        $this->dispatch('checkout-refreshed', config: $this->clientCheckout(
+            $event,
+            $event->ticketTypes->where('is_active', true)->sortBy('price')->values(),
+            $organization->subdivisions->sortBy('name')->values(),
+            $organization,
+        ));
+    }
+
+    /**
      * Each attempt holds seats and opens a Paystack transaction, so scripted retries are capped per client.
      */
+    /**
+     * The page may have been open since before the event was archived; nothing is sold after that.
+     */
+    private function eventOnSale(): Event
+    {
+        $event = $this->event();
+        $closed = $event->salesClosedReason();
+
+        if ($closed !== null) {
+            throw ValidationException::withMessages(['payment' => $closed]);
+        }
+
+        return $event;
+    }
+
     private function checkoutThrottled(): bool
     {
         $limiterKey = 'checkout:' . (request()->ip() ?? 'unknown');
@@ -372,22 +471,55 @@ class EventShow extends Component
     }
 
     /**
-     * Online sales honour the tier's pause switch and sales window set in Tickets & Pricing.
+     * Holds the seats for 15 minutes; null (with the reason shown to the buyer) when the tier or zone is sold out.
+     */
+    private function holdSeats(
+        TicketReservationService $reservations,
+        TicketType $ticketType,
+        int $quantity,
+        ?Subdivision $zone,
+    ): ?Reservation {
+        try {
+            return $reservations->holdOrReuse($ticketType, $quantity, $this->checkoutSessionId(), $zone?->id);
+        } catch (TicketSoldOutException $exception) {
+            $this->pricesOrSeatsChanged('quantity', $exception->getMessage());
+        } catch (InvalidArgumentException $exception) {
+            $this->addError('subdivisionId', $exception->getMessage());
+        }
+
+        return null;
+    }
+
+    /**
+     * Refuses before any seats are held or an order is created: a zone that cannot be paid must never lock stock,
+     * and there is no fallback to the platform's main account.
+     */
+    private function zoneCannotBePaid(TicketType $ticketType, ?Subdivision $zone): bool
+    {
+        if ((float) $ticketType->price <= 0 || app(PaystackSubaccountResolver::class)->forSubdivision($zone) !== null) {
+            return false;
+        }
+
+        Log::warning('Checkout refused before hold: no verified payout subaccount for the zone.', [
+            'organization_id' => $this->organizationId,
+            'event_id' => $this->eventId,
+            'subdivision_id' => $zone?->id,
+        ]);
+        $this->addError('payment', PaystackCheckout::unpayableZoneMessage($zone));
+
+        return true;
+    }
+
+    /**
+     * The tier being bought, which must belong to this event. Whether it is on sale is checked by the caller.
      */
     private function checkoutTicketType(Event $event, int $ticketTypeId): TicketType
     {
-        $ticketType = $event
-            ->ticketTypes()
-            ->whereKey($ticketTypeId)
-            ->first() ?? throw ValidationException::withMessages([
-            'ticketTypeId' => 'The selected ticket tier is unavailable.',
-        ]);
-
-        if (!$ticketType->isOnSale()) {
-            throw ValidationException::withMessages(['ticketTypeId' => 'This ticket tier is not on sale right now.']);
-        }
-
-        return $ticketType;
+        return (
+            $event->ticketTypes()->whereKey($ticketTypeId)->first() ?? throw ValidationException::withMessages([
+                'ticketTypeId' => 'The selected ticket tier is unavailable.',
+            ])
+        );
     }
 
     /**
@@ -416,7 +548,7 @@ class EventShow extends Component
      *
      * @return array{array<string, list<mixed>>, array<string, string>}
      */
-    private function checkoutRules(Collection $formFields): array
+    private function checkoutRules(Collection $formFields, Organization $organization): array
     {
         // Support both formResponses and customFieldResponses conventions
         $useFormResponses = count($this->formResponses) > 0 && count($this->customFieldResponses) === 0;
@@ -424,19 +556,26 @@ class EventShow extends Component
         [$fieldRules, $messages] = $this->customFieldRules(
             $formFields,
             $useFormResponses ? 'formResponses' : 'customFieldResponses',
+            $this->quantity,
         );
 
         return [
             [
                 'ticketTypeId' => ['required', 'integer'],
-                'quantity' => ['required', 'integer', 'min:1', 'max:20'],
-                'subdivisionId' => ['nullable', 'integer'],
+                'quantity' => ['required', 'integer', 'min:1', 'max:' . self::MAX_PER_ORDER],
+                'clientTotalPesewas' => ['required', 'integer', 'min:0'],
+                // When the organisation has zones, every order belongs to one: it decides the gate and the payout.
+                'subdivisionId' => [$organization->subdivisions->isNotEmpty() ? 'required' : 'nullable', 'integer'],
                 'customerName' => ['required', 'string', 'max:255'],
                 'customerEmail' => ['required', 'string', 'email', 'max:255'],
                 'customerPhone' => ['required', 'string', 'max:50'],
                 ...$fieldRules,
             ],
-            $messages,
+            [
+                ...$messages,
+                'subdivisionId.required' =>
+                    'Choose your ' . strtolower($organization->subdivision_label) . ' to continue.',
+            ],
         ];
     }
 
@@ -455,7 +594,7 @@ class EventShow extends Component
     ): array {
         // The reservation is resized to the requested quantity, so it is the source of truth here.
         $quantity = $reservation->quantity;
-        [$customFieldsData, $rawAnswers] = $this->questionnaireAnswers($formFields);
+        [$customFieldsData, $rawAnswers, $perAttendee] = $this->questionnaireAnswers($formFields, $quantity);
 
         $organization = $ticketType->event->organization;
         $netAmount = round((float) $ticketType->price * $quantity, precision: 2);
@@ -482,6 +621,7 @@ class EventShow extends Component
                 'reservation_expires_at' => $reservation->expires_at->toIso8601String(),
                 'custom_fields' => $customFieldsData,
                 'form_responses' => $rawAnswers,
+                'attendee_custom_fields' => $perAttendee,
             ],
         ];
     }
@@ -493,44 +633,88 @@ class EventShow extends Component
      *
      * @return array{array<string, list<mixed>>, array<string, string>}
      */
-    private function customFieldRules(Collection $formFields, string $prefix): array
+    private function customFieldRules(Collection $formFields, string $prefix, int $quantity): array
     {
         $rules = [];
         $messages = [];
+        $ticketCount = max(1, min($quantity, self::MAX_PER_ORDER));
 
         foreach ($formFields as $field) {
             $key = $prefix . '.' . $field->field_key;
-            $isCheckbox = $field->field_type === 'checkbox';
+            $options = $field->normalizedOptions();
+            $hasChoices = $options !== [] && in_array($field->field_type, EventFormField::OPTION_TYPES, true);
+            $isMultiSelect = $field->field_type === 'checkbox' && $hasChoices;
+            $isBooleanCheckbox = $field->isBooleanCheckbox();
 
             $presence = match (true) {
                 !$field->is_required => 'nullable',
-                $isCheckbox => 'accepted',
+                $isBooleanCheckbox => 'accepted',
                 default => 'required',
             };
 
+            $typeRules = match (true) {
+                $field->field_type === 'textarea' => ['string', 'max:2000'],
+                $field->field_type === 'number' => ['numeric'],
+                $field->field_type === 'email' => ['string', 'email:rfc', 'max:255'],
+                $field->field_type === 'phone' => ['string', 'max:50', 'regex:/^[0-9+()\-\s]{7,50}$/'],
+                $field->field_type === 'date' => ['date'],
+                $isMultiSelect => ['array'],
+                $hasChoices => ['string', Rule::in($options)],
+                in_array($field->field_type, ['select', 'radio'], true) => ['string', 'max:255'],
+                $isBooleanCheckbox => ['boolean'],
+                default => ['string', 'max:255'],
+            };
+
+            if ($field->isPerAttendee()) {
+                $groupKey = $key . '__per_attendee';
+                $rules[$groupKey] = ['nullable', 'array'];
+
+                for ($index = 0; $index < $ticketCount; $index++) {
+                    $ticketKey = $groupKey . '.' . $index;
+
+                    if ($presence !== 'nullable') {
+                        $messages["{$ticketKey}.{$presence}"] = $isBooleanCheckbox
+                            ? "Please confirm/check {$field->label} for ticket #" . ($index + 1) . '.'
+                            : "Please provide an answer for {$field->label} for ticket #" . ($index + 1) . '.';
+                    }
+
+                    if ($isMultiSelect) {
+                        $rules[$ticketKey] = [$presence, 'array'];
+                        $rules[$ticketKey . '.*'] = ['string', Rule::in($options)];
+                        $messages["{$ticketKey}.*.in"] =
+                            "Please select valid options for {$field->label} on ticket #" . ($index + 1) . '.';
+
+                        continue;
+                    }
+
+                    $rules[$ticketKey] = [$presence, ...$typeRules];
+
+                    if ($hasChoices) {
+                        $messages["{$ticketKey}.in"] =
+                            "Please select a valid option for {$field->label} on ticket #" . ($index + 1) . '.';
+                    }
+                }
+
+                continue;
+            }
+
             if ($presence !== 'nullable') {
-                $messages["{$key}.{$presence}"] = $isCheckbox
+                $messages["{$key}.{$presence}"] = $isBooleanCheckbox
                     ? "Please confirm/check {$field->label}."
                     : "Please provide an answer for {$field->label}.";
             }
 
-            $options = array_values(array_filter($field->options ?? []));
-            $hasChoices = in_array($field->field_type, ['select', 'radio'], true) && $options !== [];
+            if ($isMultiSelect) {
+                $rules[$key] = [$presence, 'array'];
+                $rules["{$key}.*"] = ['string', Rule::in($options)];
+                $messages["{$key}.*.in"] = "Please select valid options for {$field->label}.";
+            } else {
+                $rules[$key] = [$presence, ...$typeRules];
 
-            $typeRules = match (true) {
-                $field->field_type === 'textarea' => ['string', 'max:1000'],
-                // Rule::in quotes each option, so answers containing commas validate correctly.
-                $hasChoices => ['string', Rule::in($options)],
-                in_array($field->field_type, ['select', 'radio'], true) => ['string', 'max:255'],
-                $isCheckbox => ['boolean'],
-                default => ['string', 'max:255'],
-            };
-
-            if ($hasChoices) {
-                $messages["{$key}.in"] = "Please select a valid option for {$field->label}.";
+                if ($hasChoices) {
+                    $messages["{$key}.in"] = "Please select a valid option for {$field->label}.";
+                }
             }
-
-            $rules[$key] = [$presence, ...$typeRules];
         }
 
         return [$rules, $messages];
@@ -539,28 +723,163 @@ class EventShow extends Component
     /**
      * Sanitised questionnaire answers, both labelled (for staff exports) and raw (for re-validation).
      *
+     * Answers are keyed by the field's `field_key` (the same key the buyer's input is bound to). Each payload also
+     * carries the field's id and label, which is how an export tells two questions apart after a key collision.
+     * Renaming a question's key in the studio moves the answers already stored under the old key to the new one, but
+     * never replaces an answer the new key already holds.
+     *
      * @param Collection<int, EventFormField> $formFields
      *
-     * @return array{array<string, array{label: string, value: mixed}>, array<string, mixed>}
+     * @return array{
+     *     array<string, array{id: int, key: string, label: string, type: string, value: mixed}>,
+     *     array<string, mixed>,
+     *     list<array<string, array{id: int, key: string, label: string, type: string, value: mixed}>>
+     * }
      */
-    private function questionnaireAnswers(Collection $formFields): array
+    private function questionnaireAnswers(Collection $formFields, int $quantity = 1): array
     {
+        /** @var array<string, array{id: int, key: string, label: string, type: string, value: mixed}> $customFieldsData */
         $customFieldsData = [];
+        /** @var array<string, mixed> $rawAnswers */
         $rawAnswers = [];
-        foreach ($formFields as $field) {
-            $val = $this->customFieldResponses[$field->field_key] ?? $this->formResponses[$field->field_key] ?? null;
+        /** @var list<array<string, array{id: int, key: string, label: string, type: string, value: mixed}>> $perAttendee */
+        $perAttendee = [];
 
-            if ($val !== null && $val !== '') {
-                $cleanVal = is_string($val) ? trim(strip_tags($val)) : $val;
-                $customFieldsData[$field->field_key] = [
-                    'label' => $field->label,
-                    'value' => $cleanVal,
-                ];
-                $rawAnswers[$field->field_key] = $cleanVal;
+        for ($index = 0; $index < max(1, $quantity); $index++) {
+            $perAttendee[$index] = [];
+        }
+
+        $ticketCount = max(1, $quantity);
+
+        foreach ($formFields as $field) {
+            $storageKey = (string) $field->field_key;
+
+            if ($field->isPerOrder()) {
+                $val = $this->customFieldResponses[$storageKey] ?? $this->formResponses[$storageKey] ?? null;
+                $cleanVal = $this->sanitizeAnswerValue($field, $val);
+
+                if ($this->isBlankAnswer($cleanVal)) {
+                    continue;
+                }
+
+                $payload = $this->answerPayload($field, $cleanVal);
+                $customFieldsData[$storageKey] = $payload;
+                $rawAnswers[$storageKey] = $cleanVal;
+
+                // Order-scoped answers apply to every pass in the order.
+                for ($index = 0; $index < $ticketCount; $index++) {
+                    $perAttendee[$index][$storageKey] = $payload;
+                }
+
+                continue;
+            }
+
+            $perValues =
+                $this->customFieldResponses[$storageKey . '__per_attendee']
+                ?? $this->formResponses[$storageKey . '__per_attendee']
+                ?? [];
+
+            for ($index = 0; $index < $ticketCount; $index++) {
+                $val = is_array($perValues) && array_key_exists($index, $perValues) ? $perValues[$index] : null;
+                $cleanVal = $this->sanitizeAnswerValue($field, $val);
+
+                if ($this->isBlankAnswer($cleanVal)) {
+                    continue;
+                }
+
+                $payload = $this->answerPayload($field, $cleanVal);
+                $perAttendee[$index][$storageKey] = $payload;
+
+                // Order-level map keeps the first answer so older consumers still see something useful.
+                if (!array_key_exists($storageKey, $customFieldsData)) {
+                    $customFieldsData[$storageKey] = $payload;
+                    $rawAnswers[$storageKey] = $cleanVal;
+                }
             }
         }
 
-        return [$customFieldsData, $rawAnswers];
+        return [$customFieldsData, $rawAnswers, $perAttendee];
+    }
+
+    /**
+     * @return array{id: int, key: string, label: string, type: string, value: mixed}
+     */
+    private function answerPayload(EventFormField $field, mixed $value): array
+    {
+        return [
+            'id' => (int) $field->id,
+            'key' => (string) $field->field_key,
+            'label' => (string) $field->label,
+            'type' => (string) $field->field_type,
+            'value' => $value,
+        ];
+    }
+
+    private function sanitizeAnswerValue(EventFormField $field, mixed $value): mixed
+    {
+        $options = $field->normalizedOptions();
+        $isMultiSelect = $field->field_type === 'checkbox' && $options !== [];
+
+        if ($isMultiSelect) {
+            $values = is_array($value) ? $value : ($value === null || $value === '' ? [] : [$value]);
+            $allowed = array_fill_keys(array_map(static fn(string $o): string => mb_strtolower($o), $options), true);
+            $clean = [];
+
+            foreach ($values as $item) {
+                if (!is_scalar($item)) {
+                    continue;
+                }
+
+                $text = trim(strip_tags((string) $item));
+
+                if ($text === '' || !isset($allowed[mb_strtolower($text)])) {
+                    continue;
+                }
+
+                $clean[] = $text;
+            }
+
+            return array_values(array_unique($clean));
+        }
+
+        if ($field->isBooleanCheckbox()) {
+            // An untouched optional box is absent from the payload, not a deliberate "no"; only a value the
+            // guest actually sent is coerced, so blank questions stay unanswered instead of storing false.
+            if ($value === null || $value === '') {
+                return null;
+            }
+
+            return filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) === true;
+        }
+
+        if (is_array($value)) {
+            $value = implode(', ', array_map(static fn(mixed $item): string => is_scalar($item)
+                ? (string) $item
+                : '', $value));
+        }
+
+        if (!is_scalar($value)) {
+            return null;
+        }
+
+        $text = trim(strip_tags((string) $value));
+
+        if ($text === '') {
+            return '';
+        }
+
+        // Select/radio answers are stored as typed even when the option list has since changed, so editing a
+        // question never drops answers that were already submitted against it.
+        return match ($field->field_type) {
+            'number' => is_numeric($text) ? $text + 0 : $text,
+            'email' => mb_strtolower($text),
+            default => $text,
+        };
+    }
+
+    private function isBlankAnswer(mixed $value): bool
+    {
+        return $value === null || $value === '' || $value === [];
     }
 
     /**
@@ -583,6 +902,7 @@ class EventShow extends Component
             return $this->resolvedEvent = $this->mountedEvent->loadMissing([
                 'organization.subdivisions',
                 'ticketTypes',
+                'zones',
                 'speakers' => static fn($q) => $q->orderBy('sort_order'),
                 'schedules' => static fn($q) => $q->orderBy('sort_order'),
                 'faqs' => static fn($q) => $q->where('is_published', true)->orderBy('sort_order'),
@@ -595,6 +915,7 @@ class EventShow extends Component
             ->with([
                 'organization.subdivisions',
                 'ticketTypes',
+                'zones',
                 'speakers' => static fn($q) => $q->orderBy('sort_order'),
                 'schedules' => static fn($q) => $q->orderBy('sort_order'),
                 'faqs' => static fn($q) => $q->where('is_published', true)->orderBy('sort_order'),
@@ -603,17 +924,13 @@ class EventShow extends Component
             ->findOrFail($this->eventId);
     }
 
-    private function selectedTicketType(): ?TicketType
-    {
-        if ($this->ticketTypeId === null) {
-            return null;
-        }
-
-        return $this->event()->ticketTypes->firstWhere('id', $this->ticketTypeId);
-    }
-
     private function platformFee(Organization $organization): float
     {
+        // An organisation on its own Paystack account pays no platform service fee.
+        if ($organization->usesOwnPaystack()) {
+            return 0.0;
+        }
+
         return max(0.0, (float) ($organization->settings['platform_fee'] ?? 0));
     }
 }

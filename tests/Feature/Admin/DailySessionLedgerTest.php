@@ -59,7 +59,7 @@ test('authenticated admin can view financial closeout ledger with aggregated fig
     ]);
 
     // Online Momo Order (GHS 240)
-    Order::create([
+    $onlineOrder = Order::create([
         'organization_id' => $org->id,
         'subdivision_id' => $subdivision->id,
         'reference' => 'TL-ORD-ONLINE-' . uniqid(),
@@ -72,6 +72,17 @@ test('authenticated admin can view financial closeout ledger with aggregated fig
         'payment_method' => PaymentMethod::MobileMoney->value,
         'payment_status' => OrderStatus::Paid->value,
         'paid_at' => now(),
+    ]);
+
+    Attendee::create([
+        'organization_id' => $org->id,
+        'order_id' => $onlineOrder->id,
+        'subdivision_id' => $subdivision->id,
+        'ticket_type_id' => $tier->id,
+        'name' => 'Online Payer',
+        'email' => 'online@gh.com',
+        'phone' => '+233240001122',
+        'qr_code_hash' => hash('sha256', 'ONLINE-PASS-HASH'),
     ]);
 
     // Cash Desk Order (GHS 120)
@@ -187,10 +198,13 @@ test('admin can lock financial session and generate tamper-proof PDF audit repor
         ->toBe(50.00)
         ->and($session->total_attendees)
         ->toBe(1)
-        ->and($session->snapshot_pdf_path)
-        ->not->toBeNull();
+        ->and($session->snapshot)
+        ->toHaveKeys(['event_id', 'capacity_total', 'zone_breakdown'])
+        ->and($session->snapshot['event_id'])
+        ->toBe($event->id);
 
-    Storage::disk('local')->assertExists($session->snapshot_pdf_path);
+    // The PDF is drawn from the snapshot on download; nothing is written to disk.
+    expect(Storage::disk('local')->allFiles())->toBe([]);
 });
 
 test('locked session offers PDF download and prevents double locking', function () {
@@ -217,14 +231,20 @@ test('locked session offers PDF download and prevents double locking', function 
         'total_online_momo' => 2000.00,
         'total_cash' => 500.00,
         'total_attendees' => 45,
-        'snapshot_pdf_path' => 'reports/test_snapshot.pdf',
+        'snapshot' => [
+            'event_id' => null,
+            'event_title' => null,
+            'event_venue' => null,
+            'capacity_total' => 50,
+            'zone_breakdown' => [],
+        ],
     ]);
-
-    Storage::disk('local')->put('reports/test_snapshot.pdf', '%PDF-1.4 mock content');
 
     Livewire::actingAs($user)
         ->test(DailySessionLedger::class)
         ->set('activeSessionId', $session->id)
         ->call('downloadPdfReport')
-        ->assertFileDownloaded('Session_Ledger_Session_Day_1_Final.pdf');
+        ->assertFileDownloaded('Session_Ledger_Session_Day_1_Final.pdf', contentType: 'application/pdf');
+
+    expect(Storage::disk('local')->allFiles())->toBe([]);
 });

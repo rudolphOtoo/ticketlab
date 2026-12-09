@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, dev]
   pull_request:
-    branches: [main, master]
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -32,8 +32,12 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.4'
-          extensions: mbstring, xml, ctype, iconv, sqlite3, pdo_sqlite
+          # Same as local development and the Vercel runtime (vercel-php@0.9.0).
+          php-version: '8.5'
+          # gd, zip and fileinfo: phpoffice/phpspreadsheet (exports); sockets: pestphp/pest-plugin-browser;
+          # pdo_pgsql: required by composer.json (Postgres is the database in every environment).
+          # composer install refuses to run if any is missing, so they are listed rather than assumed.
+          extensions: mbstring, xml, ctype, iconv, sqlite3, pdo_sqlite, pdo_pgsql, gd, zip, fileinfo, sockets
           coverage: none
 
       - name: Get Composer Cache Directory
@@ -60,6 +64,17 @@ jobs:
       - name: Install NPM dependencies
         run: npm ci
 
+      # public/build is not committed: Vercel builds it on deploy, and the views' @vite() needs a manifest here.
+      - name: Build front-end assets
+        run: npm run build
+
+      - name: JavaScript tests
+        run: npm run test:js
+
+      # The Browser test suite (pestphp/pest-plugin-browser) drives a real Chromium.
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
       - name: Copy environment file
         run: cp .env.example .env
 
@@ -69,11 +84,19 @@ jobs:
       - name: Run migrations
         run: php artisan migrate --force
 
+      # Fails on any advisory. To accept one deliberately, allow-list that advisory ID in composer.json (Composer
+      # 2.11 names the setting policy.advisories.ignore-id) and give the reason in the commit; never `|| true`.
       - name: Security Audit - Composer
-        run: composer audit --format=plain || true
+        run: composer audit --locked --format=plain
 
-      - name: Security Audit - NPM
-        run: npm audit --audit-level=moderate || true
+      # Packages that ship (everything in "dependencies", which here includes the Vite/Tailwind build tools that
+      # produce public/build) must be clean at moderate and above.
+      - name: Security Audit - NPM (production, strict)
+        run: npm audit --omit=dev --audit-level=moderate
+
+      # devDependencies (Playwright for the browser tests) are reported but never fail the build.
+      - name: Security Audit - NPM (dev, report only)
+        run: npm audit --audit-level=moderate || echo "::warning::npm audit found advisories in devDependencies (report only)"
 
       - name: Code Style Check (Mago)
         run: vendor/bin/mago format --check

@@ -24,6 +24,7 @@ class EventFormFieldFactory extends Factory
             'field_key' => fake()->unique()->slug(2),
             'label' => fake()->words(3, true),
             'input_type' => 'text',
+            'scope' => 'order',
             'placeholder' => null,
             'options' => null,
             'validation_rules' => null,

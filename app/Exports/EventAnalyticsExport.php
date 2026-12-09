@@ -4,15 +4,19 @@ declare(strict_types=1);
 
 namespace App\Exports;
 
+use App\Exports\Sheets\DailyBreakdownSheet;
 use App\Exports\Sheets\DashboardSheet;
+use App\Exports\Sheets\OfferingsSheet;
 use App\Exports\Sheets\RosterSheet;
+use App\Reports\EventFinancials;
 use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 use Maatwebsite\Excel\Concerns\WithProperties;
 
 /**
- * The Excel analytics report: the styled attendee roster plus a dashboard of headline figures and native charts.
- * Both sheets share one scope, so a zone admin's charts only ever describe their own zone.
+ * The Excel analytics report: the styled attendee roster, a dashboard of headline figures and native charts, the
+ * offerings audit trail and a day-by-day breakdown. Every sheet shares one scope, so a zone admin's report only ever
+ * describes their own zone.
  */
 final readonly class EventAnalyticsExport implements Export, WithMultipleSheets, WithProperties
 {
@@ -28,7 +32,18 @@ final readonly class EventAnalyticsExport implements Export, WithMultipleSheets,
      */
     public function sheets(): array
     {
-        return [new RosterSheet($this->roster), new DashboardSheet(EventAnalytics::for($this->roster), $this->scope)];
+        $financials = EventFinancials::for(
+            $this->roster->organizationId,
+            $this->roster->eventId,
+            $this->roster->zoneId,
+        );
+
+        return [
+            new RosterSheet($this->roster),
+            new DashboardSheet($financials, $this->scope),
+            new OfferingsSheet($this->roster->organizationId, $this->roster->eventId, $this->roster->zoneId),
+            new DailyBreakdownSheet($financials),
+        ];
     }
 
     /**

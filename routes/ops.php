@@ -10,13 +10,17 @@ use App\Livewire\Admin\DailySessionLedger;
 use App\Livewire\Admin\DataExportCentral;
 use App\Livewire\Admin\EventCustomizer;
 use App\Livewire\Admin\EventManager;
+use App\Livewire\Admin\EventRefunds;
 use App\Livewire\Admin\MarketingStudio;
+use App\Livewire\Admin\OfferingRegister;
 use App\Livewire\Admin\QueueMonitor;
 use App\Livewire\Admin\SubdivisionManager;
 use App\Livewire\Admin\TicketManager;
 use App\Livewire\Admin\UserDetails;
 use App\Livewire\Admin\UserManagement;
 use App\Livewire\Admin\ZonePayouts;
+use App\Livewire\Admin\ZoneReassignments;
+use App\Livewire\Admin\ZoneVenues;
 use App\Livewire\Ops\CashDeskTerminal;
 use App\Livewire\Ops\ScannerTerminal;
 use App\Livewire\Platform\PlatformDashboard;
@@ -53,6 +57,8 @@ Route::middleware(['auth', 'subdivision.access'])
 
         // Event lifecycle CRUD & active event selection
         Route::get('events', EventManager::class)->name('events');
+        // Paid orders of a cancelled event, per zone, to refund by hand (refunds are not automatic yet)
+        Route::get('events/{event}/refunds', EventRefunds::class)->whereNumber('event')->name('events.refunds');
 
         // Staff & team management (RBAC)
         Route::get('users', UserManagement::class)->name('users');
@@ -67,6 +73,9 @@ Route::middleware(['auth', 'subdivision.access'])
 
         // Daily session ledger declaration & lockdown
         Route::get('sessions', DailySessionLedger::class)->name('sessions');
+
+        // Offerings & seeds collected offline per zone and event day
+        Route::get('offerings', OfferingRegister::class)->name('offerings');
 
         // Scoped attendee rosters & CSV export
         Route::get('attendees', AttendeeRoster::class)->name('attendees');
@@ -85,6 +94,12 @@ Route::middleware(['auth', 'subdivision.access'])
 
         // Anti-vendor-lock-in data export & sovereignty central
         Route::get('exports', DataExportCentral::class)->name('exports');
+
+        // Where and when each zone of the working event meets
+        Route::get('zone-venues', ZoneVenues::class)->name('zone-venues');
+
+        // Passes given a zone after payment: per-zone amounts to settle by hand, and the audit trail
+        Route::get('zone-reassignments', ZoneReassignments::class)->name('zone-reassignments');
 
         // Zone payout accounts (Paystack subaccounts) & per-zone settlement ledger
         Route::get('payouts', ZonePayouts::class)->name('payouts');
