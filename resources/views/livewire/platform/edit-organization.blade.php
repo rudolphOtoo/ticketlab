@@ -296,6 +296,30 @@
         </div>
     </section>
 
+    <section class="{{ $sectionClass }}" data-service-fee>
+        <h2 class="text-sm font-bold">Service fee (platform fee)</h2>
+        <p class="text-xs text-[var(--text-secondary)]">
+            Flat amount in GHS kept by the main Paystack account on every paid ticket. Super-admin only.
+            @if (!$organization->paystack_uses_platform)
+                Not applicable while this organisation uses its own Paystack account: the fee is forced to 0.
+            @endif
+        </p>
+        <form wire:submit="saveServiceFee" class="space-y-3">
+            <div>
+                <label for="service-fee" class="{{ $labelClass }}">Service fee per ticket (GHS)</label>
+                <input id="service-fee" type="number" step="0.01" min="0" max="9999.99"
+                       wire:model="serviceFee"
+                       @if (!$organization->paystack_uses_platform) disabled @endif
+                       class="{{ $inputClass }}" />
+                @error('serviceFee') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
+            </div>
+            <button type="submit" class="cursor-pointer rounded-xl bg-[var(--color-primary)] px-4 py-2 text-xs font-semibold text-[var(--color-primary-fg)] hover:opacity-90" @if (!$organization->paystack_uses_platform) disabled @endif>
+                <span wire:loading.remove wire:target="saveServiceFee">Save service fee</span>
+                <span wire:loading wire:target="saveServiceFee">Saving…</span>
+            </button>
+        </form>
+    </section>
+
     <section class="{{ $sectionClass }}">
         <h2 class="text-sm font-bold">{{ \Illuminate\Support\Str::plural($zoneWord) }}</h2>
         <ul class="divide-y divide-[var(--border-hairline)] text-xs" data-zone-list>
