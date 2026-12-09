@@ -7,6 +7,7 @@ namespace App\Livewire\Admin;
 use App\Livewire\Admin\Concerns\RequiresOrganizationWideAdmin;
 use App\Models\Event;
 use App\Models\Offer;
+use App\Models\OfferRedemption;
 use App\Models\TicketType;
 use App\Support\ActiveEvent;
 use Illuminate\Contracts\View\View;
@@ -49,6 +50,9 @@ class OfferManager extends Component
 
     public ?int $minOrderValuePesewas = null;
 
+    /** @var array<int, int> */
+    public array $applicableTicketTypeIds = [];
+
     public bool $isActive = true;
 
     public function mount(?int $eventId = null): void
@@ -81,6 +85,7 @@ class OfferManager extends Component
         $this->startsAt = null;
         $this->endsAt = null;
         $this->minOrderValuePesewas = null;
+        $this->applicableTicketTypeIds = [];
         $this->isActive = true;
         $this->isModalOpen = true;
     }
@@ -101,6 +106,7 @@ class OfferManager extends Component
         $this->startsAt = $offer->starts_at?->format('Y-m-d\\TH:i');
         $this->endsAt = $offer->ends_at?->format('Y-m-d\\TH:i');
         $this->minOrderValuePesewas = $offer->min_order_value_pesewas;
+        $this->applicableTicketTypeIds = $offer->applicable_ticket_type_ids ?? [];
         $this->isActive = $offer->is_active;
         $this->isModalOpen = true;
     }
@@ -143,6 +149,7 @@ class OfferManager extends Component
             'starts_at' => $this->startsAt,
             'ends_at' => $this->endsAt,
             'min_order_value_pesewas' => $this->minOrderValuePesewas,
+            'applicable_ticket_type_ids' => $this->applicableTicketTypeIds === [] ? null : array_values($this->applicableTicketTypeIds),
             'makes_free' => $makesFree,
             'is_active' => $this->isActive,
             'created_by' => auth()->id(),
@@ -175,9 +182,23 @@ class OfferManager extends Component
 
         $events = Event::query()->where('organization_id', $this->organizationId)->orderBy('title')->get();
 
+        $ticketTypes = collect();
+        if ($this->eventId !== null) {
+            $ticketTypes = TicketType::query()->where('event_id', $this->eventId)->orderBy('name')->get();
+        }
+
+        $redemptions = OfferRedemption::query()
+            ->whereHas('offer', fn ($q) => $q->where('organization_id', $this->organizationId))
+            ->with('offer')
+            ->orderByDesc('id')
+            ->limit(20)
+            ->get();
+
         return view('livewire.admin.offer-manager', [
             'offers' => $offers,
             'events' => $events,
+            'ticketTypes' => $ticketTypes,
+            'redemptions' => $redemptions,
         ]);
     }
 }
