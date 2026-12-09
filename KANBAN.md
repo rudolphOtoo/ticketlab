@@ -32,7 +32,31 @@
 
 ---
 
-## 🟢 Done: Multi-church zones release (branch `fix/tenant-branding-isolation`, see AUDIT.md)
+## 🚧 In Progress: Event reset & per-zone WhatsApp (2026-12-09)
+
+**Branch base**: `dev`  
+**Spec**: `plan/EVENT_RESET_AND_WHATSAPP_SPEC.md`
+
+### Feature A — Per-zone WhatsApp group link
+- [ ] **`[WA-01]` Migration + model: add `whatsapp_group_link` to `event_zones`**
+  - Branch: `feat/zone-whatsapp-admin`
+- [ ] **`[WA-02]` Admin: set/clear WhatsApp link per zone in `ZoneVenues` (validation)**
+  - Branch: `feat/zone-whatsapp-admin`
+- [ ] **`[WA-03]` Show "Join WhatsApp group" link on digital pass page (`TicketShow`)**
+  - Branch: `feat/zone-whatsapp-buyer`
+- [ ] **`[WA-04]` Include WhatsApp link in confirmation email (`TicketIssuedMail`)**
+  - Branch: `feat/zone-whatsapp-buyer`
+
+### Feature B — Per-event history reset
+- [ ] **`[RST-01]` Route `admin.events.reset` + `EventReset` component + org-admin gate**
+  - Branch: `feat/event-reset-screen`
+- [ ] **`[RST-02]` Reset checklist UI, safety blocks, export prerequisite, double-confirm**
+  - Branch: `feat/event-reset-screen`
+- [ ] **`[RST-03]` Reset execution: transactional deletes, audit log, row lock**
+  - Branch: `feat/event-reset-execute`
+- [ ] **`[RST-04]` Tests: `EventResetTest`, `ZoneWhatsAppLinkTest`, `TicketShowWhatsAppTest`**
+  - Branch: `feat/event-reset-execute`
+ (branch `fix/tenant-branding-isolation`, see AUDIT.md)
 
 - [x] Tenant branding isolation (no other organisation or demo identity on any page, pass, email or PDF)
 - [x] Queue worker runs every dispatched queue; fictional zoned demo seed that never seeds production
