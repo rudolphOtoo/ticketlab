@@ -70,6 +70,9 @@ class Order extends Model
         'gross_amount',
         'net_amount',
         'fee_amount',
+        'discount_amount',
+        'original_gross_amount',
+        'offer_id',
         'currency',
         'payment_method',
         'payment_status',
@@ -83,6 +86,8 @@ class Order extends Model
             'gross_amount' => 'decimal:2',
             'net_amount' => 'decimal:2',
             'fee_amount' => 'decimal:2',
+            'discount_amount' => 'decimal:2',
+            'original_gross_amount' => 'decimal:2',
             'payment_method' => PaymentMethod::class,
             'payment_status' => OrderStatus::class,
             'paid_at' => 'datetime',
@@ -143,6 +148,14 @@ class Order extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * @return BelongsTo<Offer, $this>
+     */
+    public function offer(): BelongsTo
+    {
+        return $this->belongsTo(Offer::class);
     }
 
     /**

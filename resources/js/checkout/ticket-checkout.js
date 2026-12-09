@@ -20,6 +20,7 @@ export default function ticketCheckout(config = readConfig()) {
         zoneLabel: config.zoneLabel,
         maxPerOrder: config.maxPerOrder,
         fee: config.fee,
+        offer: config.offer ?? null,
 
         ticketId: config.initial.ticketId,
         quantity: config.initial.quantity,
@@ -106,7 +107,34 @@ export default function ticketCheckout(config = readConfig()) {
         },
 
         get totals() {
-            return breakdown(this.ticket === null ? 0 : this.ticket.price * this.quantity, this.fee);
+            const net = this.ticket === null ? 0 : this.ticket.price * this.quantity;
+            const discounted = this.applyOfferDiscount(net);
+
+            return breakdown(discounted, this.fee);
+        },
+
+        applyOfferDiscount(net) {
+            if (this.offer === null || this.ticket === null) {
+                return net;
+            }
+
+            const ids = this.offer.applicableTicketTypeIds;
+            if (Array.isArray(ids) && ids.length > 0 && !ids.includes(this.ticket.id)) {
+                return net;
+            }
+
+            if (this.offer.minOrderValuePesewas !== null && net < this.offer.minOrderValuePesewas) {
+                return net;
+            }
+
+            let discount = 0;
+            if (this.offer.type === 'percent') {
+                discount = net * (this.offer.value / 100);
+            } else {
+                discount = this.offer.value * 100;
+            }
+
+            return Math.max(0, net - discount);
         },
 
         money(pesewas) {
@@ -140,6 +168,7 @@ export default function ticketCheckout(config = readConfig()) {
             this.tiers = config.tiers;
             this.zones = config.zones;
             this.fee = config.fee;
+            this.offer = config.offer ?? null;
             this.maxPerOrder = config.maxPerOrder;
             this.clampQuantity();
             this.refreshed = true;

@@ -88,6 +88,26 @@ class OrderFulfillmentService
                     $passesIssued = true;
                 }
 
+                // Redeem the offer (if any) once the order is paid.
+                if ($order->offer_id !== null) {
+                    $offer = \App\Models\Offer::query()->find($order->offer_id);
+                    if ($offer !== null) {
+                        $already = \App\Models\OfferRedemption::query()
+                            ->where('offer_id', $offer->id)
+                            ->where('order_id', $order->id)
+                            ->exists();
+                        if (!$already) {
+                            \App\Models\OfferRedemption::query()->create([
+                                'offer_id' => $offer->id,
+                                'order_id' => $order->id,
+                                'customer_email' => $order->customer_email,
+                                'redeemed_at' => now(),
+                            ]);
+                            $offer->increment('uses_count');
+                        }
+                    }
+                }
+
                 return $order->refresh()->load('attendees');
             });
         } catch (Throwable $exception) {
