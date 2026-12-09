@@ -144,6 +144,24 @@ it('registers the web address of a deleted organisation', function (): void {
     expect(Organization::query()->where('slug', 'grace-events')->sole()->status)->toBe(OrganizationStatus::Pending);
 });
 
+it('refuses a reserved or taken web address, as the onboard form does', function (): void {
+    Organization::factory()->create(['slug' => 'taken-church']);
+
+    foreach (['admin', 'taken-church'] as $slug) {
+        Livewire::test(RegisterOrganization::class)
+            ->set('name', 'Grace Events')
+            ->set('slug', $slug)
+            ->set('adminName', 'Grace Admin')
+            ->set('adminEmail', "grace-{$slug}@example.test")
+            ->set('password', 'Password123!')
+            ->set('password_confirmation', 'Password123!')
+            ->call('register')
+            ->assertHasErrors('slug');
+    }
+
+    expect(Organization::query()->count())->toBe(1);
+});
+
 it('never creates an organisation when a buyer registers', function (): void {
     $before = Organization::query()->count();
 
