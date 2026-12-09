@@ -59,6 +59,15 @@
 
 ---
 
+## 🟢 Done: Event Information fix + Vercel logging (2026-12-09)
+
+- [x] Public event page "Event Information" now shows real event details (date/time/venue plus each zone with its own date/time/venue) instead of questionnaire labels. Always renders for published events; new zones reflect automatically.
+- [x] Temporary super-admin route `platform.debug-logs` (`/platform/debug-logs`) added for read-only log tailing with APP_DEBUG off, then removed once Vercel logging confirmed.
+- [x] Production logging moved to Vercel-native capture: `LOG_CHANNEL=stderr`, `LOG_LEVEL=warning` in production env (no DB load, no ephemeral file dependency). Verified a test warning appeared in `vercel logs`.
+- [x] All temporary debug helpers removed from production (route + view + verify route); home and event pages verified 200; removed routes verified 404.
+- [x] Tests: DynamicLandingPageTest + DynamicEventPageTest (12 passed, 57 assertions); blade compile (`view:cache`) succeeded.
+- [x] Deployed to production and aliased to `https://cpc.ghamsu.org` (multiple deploys).
+
 ## 🎯 To Do (Universal Event Platform Roadmap)
 
 ### 📦 Milestone 1: Core CMS Schema & Scoped Models
