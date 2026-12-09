@@ -109,15 +109,3 @@ Route::middleware(['auth', 'subdivision.access'])
         Route::get('payouts', ZonePayouts::class)->name('payouts');
     });
 
-// TEMPORARY: one-off migration runner (token-gated). Remove after use.
-Route::get('/run-migrations', function () {
-    $token = request()->query('token');
-    if (! is_string($token) || $token === '' || ! hash_equals((string) env('SCHEDULER_TOKEN', ''), $token)) {
-        abort(403);
-    }
-
-    \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
-    $output = \Illuminate\Support\Facades\Artisan::output();
-
-    return response()->json(['ok' => true, 'output' => $output]);
-});
