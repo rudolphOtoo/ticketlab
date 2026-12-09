@@ -25,7 +25,19 @@ $paystackSandbox = function (): void {
 pest()->extend(TestCase::class)->use(RefreshDatabase::class)->beforeEach($paystackSandbox)->in('Feature');
 
 // Real Chromium against the app (pestphp/pest-plugin-browser). Run with `php artisan test --testsuite=Browser`.
-pest()->extend(TestCase::class)->use(RefreshDatabase::class)->beforeEach($paystackSandbox)->in('Browser');
+pest()
+    ->extend(TestCase::class)
+    ->use(RefreshDatabase::class)
+    ->beforeEach(function () use ($paystackSandbox): void {
+        // A stale Vite hot file makes the browser load assets from a dev server that is not running.
+        $hot = public_path('hot');
+        if (is_file($hot)) {
+            \Illuminate\Support\Facades\File::delete($hot);
+        }
+
+        $paystackSandbox();
+    })
+    ->in('Browser');
 
 /**
  * Script the next /transaction/initialize answers; once the queue is empty Paystack accepts every request.

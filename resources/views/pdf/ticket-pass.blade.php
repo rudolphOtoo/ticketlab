@@ -120,6 +120,15 @@
 
                     <div class="label" style="margin-top: 4px;">Pass ID</div>
                     <div class="hash">{{ $attendee->qr_code_hash }}</div>
+
+                    <table style="margin-top: 14px; font-size: 10px; color: #3f3f46;">
+                        <tr><td style="padding: 2px 0;">Ticket subtotal</td><td style="padding: 2px 0; text-align: right; font-weight: bold;">GHS {{ number_format((float) ($order->subtotal_amount ?? $order->net_amount), 2) }}</td></tr>
+                        @if ((float) ($order->platform_fee_amount ?? 0) > 0)
+                        <tr><td style="padding: 2px 0;">Platform fee</td><td style="padding: 2px 0; text-align: right; font-weight: bold;">GHS {{ number_format((float) $order->platform_fee_amount, 2) }}</td></tr>
+                        @endif
+                        <tr><td style="padding: 2px 0;">Processing fee</td><td style="padding: 2px 0; text-align: right; font-weight: bold;">GHS {{ number_format((float) ($order->processing_fee_amount ?? $order->fee_amount), 2) }}</td></tr>
+                        <tr><td style="padding: 4px 0; border-top: 1px solid #e4e4e7; font-weight: bold; color: #18181b;">Total paid</td><td style="padding: 4px 0; border-top: 1px solid #e4e4e7; text-align: right; font-weight: bold; color: #18181b;">GHS {{ number_format((float) ($order->total_charged_amount ?? $order->gross_amount), 2) }}</td></tr>
+                    </table>
                 </div>
 
                 <div class="footer">Present this QR code at the entrance. Each pass is unique and can only be scanned once.</div>

@@ -38,4 +38,25 @@ class PaymentGatewayMetadata
 
         return $metadata;
     }
+
+    /**
+     * @param array<string, mixed> $payment
+     * @return array<string, mixed>
+     */
+    public function actualColumns(array $payment): array
+    {
+        $fees = $payment['fees'] ?? null;
+        $split = is_array($payment['fees_split'] ?? null) ? $payment['fees_split'] : [];
+
+        return [
+            'actual_paystack_fee_pesewas' => is_numeric($fees) ? (int) $fees : null,
+            'actual_paystack_fee_amount' => is_numeric($fees) ? (int) $fees / 100 : null,
+            'actual_payout_share_pesewas' => is_numeric($split['subaccount'] ?? null)
+                ? (int) $split['subaccount']
+                : null,
+            'actual_platform_share_pesewas' => is_numeric($split['integration'] ?? null)
+                ? (int) $split['integration']
+                : null,
+        ];
+    }
 }

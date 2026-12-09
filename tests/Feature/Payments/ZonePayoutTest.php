@@ -470,3 +470,47 @@ test('offerings never enter the paystack payout reconciliation', function (): vo
 
     $this->actingAs($admin)->get(route('admin.payouts'))->assertOk()->assertDontSee('GHS 500.00');
 });
+
+test('a configured higher paystack fee grosses up the buyer charge while keeping the zone net exact', function (): void {
+    config([
+        'payments.paystack.fee_percentage' => 0.0296,
+        'payments.paystack.fee_basis_points' => null,
+    ]);
+    $this->org->update(['settings' => ['platform_fee' => 0]]);
+
+    buy_ticket($this, $this->zone)->assertHasNoErrors()->assertDispatched('open-paystack');
+
+    $order = Order::query()->sole();
+
+    expect(initializations()[0])
+        ->toMatchArray([
+            'amount' => 5153,
+            'currency' => 'GHS',
+            'subaccount' => ZONE_SUBACCOUNT,
+            'transaction_charge' => 153,
+            'bearer' => 'account',
+        ])
+        ->and((float) $order->gross_amount)
+        ->toBe(51.53)
+        ->and((float) $order->net_amount)
+        ->toBe(50.0)
+        ->and((float) $order->fee_amount)
+        ->toBe(1.53);
+
+    post_webhook($this, settled_payment($order, [
+        'amount' => 5153,
+        'fees' => 153,
+        'fees_split' => ['paystack' => 153, 'integration' => 153, 'subaccount' => 5000],
+    ]))
+        ->assertOk()
+        ->assertJson(['status' => 'success']);
+
+    $order->refresh();
+
+    expect($order->payment_status)
+        ->toBe(OrderStatus::Paid)
+        ->and($order->metadata['gateway_fee_pesewas'])
+        ->toBe(153)
+        ->and($order->metadata['payout_share_pesewas'])
+        ->toBe(5000);
+});

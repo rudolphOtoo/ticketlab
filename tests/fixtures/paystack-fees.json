@@ -123,5 +123,59 @@
             "gross_pesewas": 41816,
             "processing_fee_pesewas": 816
         }
+    ],
+    "rate": 0.0195,
+    "basis_points": 195,
+    "custom_rate_cases": [
+        {
+            "rate": 0.0296,
+            "basis_points": 296,
+            "basis": 9704,
+            "scale": 10000,
+            "cases": [
+                {
+                    "net_pesewas": 5000,
+                    "platform_fee_pesewas": 0,
+                    "gross_pesewas": 5153,
+                    "processing_fee_pesewas": 153,
+                    "expected_gateway_fee_pesewas": 153
+                },
+                {
+                    "net_pesewas": 10000,
+                    "platform_fee_pesewas": 0,
+                    "gross_pesewas": 10306,
+                    "processing_fee_pesewas": 306,
+                    "expected_gateway_fee_pesewas": 305
+                },
+                {
+                    "net_pesewas": 15000,
+                    "platform_fee_pesewas": 0,
+                    "gross_pesewas": 15458,
+                    "processing_fee_pesewas": 458,
+                    "expected_gateway_fee_pesewas": 458
+                },
+                {
+                    "net_pesewas": 20000,
+                    "platform_fee_pesewas": 0,
+                    "gross_pesewas": 20611,
+                    "processing_fee_pesewas": 611,
+                    "expected_gateway_fee_pesewas": 610
+                },
+                {
+                    "net_pesewas": 0,
+                    "platform_fee_pesewas": 0,
+                    "gross_pesewas": 0,
+                    "processing_fee_pesewas": 0,
+                    "expected_gateway_fee_pesewas": 0
+                },
+                {
+                    "net_pesewas": 5000,
+                    "platform_fee_pesewas": 200,
+                    "gross_pesewas": 5359,
+                    "processing_fee_pesewas": 159,
+                    "expected_gateway_fee_pesewas": 159
+                }
+            ]
+        }
     ]
 }

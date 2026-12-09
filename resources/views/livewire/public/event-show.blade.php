@@ -501,6 +501,10 @@
                             </div>
                         </dl>
 
+                        <p class="text-[11px] leading-relaxed text-[var(--text-tertiary)]">
+                            Processing fee covers Paystack charges so the organizer receives their ticket amount.
+                        </p>
+
                         <button
                             type="button"
                             @click="proceed()"

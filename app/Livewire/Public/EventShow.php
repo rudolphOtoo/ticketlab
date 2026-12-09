@@ -171,6 +171,21 @@ class EventShow extends Component
 
         try {
             $order = $pendingOrders->persist($reservation, $orderAttributes);
+
+            if ($order->gross_pesewas <= 0) {
+                $order = app(OrderFulfillmentService::class)->fulfill($order, [
+                    'status' => 'success',
+                    'reference' => $order->reference,
+                    'amount' => 0,
+                    'currency' => $order->currency,
+                    'channel' => 'free',
+                ]);
+
+                $this->redirect(route('public.tickets.show', ['order' => $order->reference]), navigate: true);
+
+                return;
+            }
+
             $session = app(PaystackCheckout::class)->begin($order, $subdivision, [
                 'ticket_type' => $ticketType->name,
                 'quantity' => $reservation->quantity,
@@ -359,9 +374,14 @@ class EventShow extends Component
             'zoneLabel' => strtolower($organization->subdivision_label),
             'maxPerOrder' => self::MAX_PER_ORDER,
             'fee' => [
-                'basis' => PaystackFeeCalculator::DENOMINATOR_BASIS,
+                'basis' => PaystackFeeCalculator::denominatorBasis(),
                 'scale' => PaystackFeeCalculator::SCALE,
                 'platformFee' => PaystackFeeCalculator::toPesewas($this->platformFee($organization)),
+                'rate' => PaystackFeeCalculator::rate(),
+                'basisPoints' => PaystackFeeCalculator::basisPoints(),
+                'flatFee' => PaystackFeeCalculator::flatFeePesewas(),
+                'cap' => PaystackFeeCalculator::capPesewas(),
+                'bearerMode' => PaystackFeeCalculator::bearerMode(),
             ],
             'initial' => [
                 'ticketId' => $this->ticketTypeId,
@@ -599,6 +619,7 @@ class EventShow extends Component
         $organization = $ticketType->event->organization;
         $netAmount = round((float) $ticketType->price * $quantity, precision: 2);
         $breakdown = PaystackFeeCalculator::breakdown($netAmount, $this->platformFee($organization));
+        $snapshot = PaystackFeeCalculator::snapshot();
 
         return [
             'organization_id' => $organization->id,
@@ -607,21 +628,38 @@ class EventShow extends Component
             'customer_name' => $validated['customerName'],
             'customer_email' => $validated['customerEmail'],
             'customer_phone' => $validated['customerPhone'],
+            'subtotal_amount' => $breakdown['net'],
+            'platform_fee_amount' => $breakdown['platform_fee'],
+            'processing_fee_amount' => $breakdown['processing_fee'],
             'gross_amount' => $breakdown['gross'],
             'net_amount' => $breakdown['net'],
             'fee_amount' => $breakdown['processing_fee'],
-            'currency' => 'GHS',
+            'total_charged_amount' => $breakdown['gross'],
+            'currency' => (string) config('payments.currency', 'GHS'),
+            'payout_subaccount_code' => $subdivision?->paystack_subaccount_code,
+            'fee_bearer_mode' => $breakdown['fee_bearer_mode'],
+            'fee_calculation_snapshot' => $snapshot,
             'metadata' => [
                 'reservation_id' => $reservation->getKey(),
                 'ticket_type_id' => $ticketType->id,
                 'ticket_type_name' => $ticketType->name,
                 'quantity' => $quantity,
-                'subdivision_name' => $subdivision?->name,
-                'platform_fee' => $breakdown['platform_fee'],
+                'unit_price' => (float) $ticketType->price,
+                'reservation_reference' => (string) $reservation->getKey(),
                 'reservation_expires_at' => $reservation->expires_at->toIso8601String(),
+                'subdivision_name' => $subdivision?->name,
+                'zone_name' => $subdivision?->name,
+                'platform_fee' => $breakdown['platform_fee'],
                 'custom_fields' => $customFieldsData,
                 'form_responses' => $rawAnswers,
                 'attendee_custom_fields' => $perAttendee,
+                'fee_calculation' => $snapshot
+                    + [
+                        'processing_fee_pesewas' => $breakdown['processing_fee_pesewas'],
+                        'gross_pesewas' => $breakdown['gross_pesewas'],
+                        'net_pesewas' => $breakdown['net_pesewas'],
+                        'platform_fee_pesewas' => $breakdown['platform_fee_pesewas'],
+                    ],
             ],
         ];
     }

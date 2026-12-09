@@ -67,6 +67,17 @@
                         Your payment is confirmed, but your passes are still being generated. Please refresh in a moment.
                     </div>
                 @else
+                    <div class="mb-6 rounded-2xl border border-zinc-200 bg-zinc-50 p-5 text-sm" data-payment-summary>
+                        <p class="font-semibold text-zinc-900">Payment summary</p>
+                        <dl class="mt-3 space-y-2 text-zinc-700">
+                            <div class="flex justify-between gap-4"><dt>Ticket subtotal</dt><dd class="font-medium text-zinc-900">GHS {{ number_format((float) ($order->subtotal_amount ?? $order->net_amount), 2) }}</dd></div>
+                            @if ((float) ($order->platform_fee_amount ?? 0) > 0)
+                                <div class="flex justify-between gap-4"><dt>Platform fee</dt><dd class="font-medium text-zinc-900">GHS {{ number_format((float) $order->platform_fee_amount, 2) }}</dd></div>
+                            @endif
+                            <div class="flex justify-between gap-4"><dt>Processing fee</dt><dd class="font-medium text-zinc-900">GHS {{ number_format((float) ($order->processing_fee_amount ?? $order->fee_amount), 2) }}</dd></div>
+                            <div class="flex justify-between gap-4 border-t border-zinc-200 pt-2 font-semibold text-zinc-900"><dt>Total paid</dt><dd>GHS {{ number_format((float) ($order->total_charged_amount ?? $order->gross_amount), 2) }}</dd></div>
+                        </dl>
+                    </div>
                     @if ($zoneMessage)
                         <p class="mb-4 rounded-2xl bg-emerald-50 p-4 text-sm font-medium text-emerald-900" data-zone-message>{{ $zoneMessage }}</p>
                     @endif

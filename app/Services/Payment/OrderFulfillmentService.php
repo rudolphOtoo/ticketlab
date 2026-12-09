@@ -71,6 +71,9 @@ class OrderFulfillmentService
                 $fulfilled = $this->reservations->fulfill($order);
                 $paidAt = now();
 
+                $actual = $this->gatewayMetadata->actualColumns($payment);
+                $this->logFeeVariance($order, $actual);
+
                 $order->forceFill([
                     'reservation_id' => $fulfilled['reservation']->getKey(),
                     'payment_status' => OrderStatus::Paid,
@@ -81,6 +84,7 @@ class OrderFulfillmentService
                     'currency' => strtoupper((string) $payment['currency']),
                     'paid_at' => $paidAt,
                     'metadata' => array_merge($metadata, $this->gatewayMetadata->forPayment($payment, $paidAt)),
+                    ...$actual,
                 ])->save();
 
                 if (!$order->attendees()->exists()) {
@@ -115,6 +119,35 @@ class OrderFulfillmentService
         }
 
         return $fulfilled;
+    }
+
+    /**
+     * @param array<string, mixed> $actual
+     */
+    private function logFeeVariance(Order $order, array $actual): void
+    {
+        $processingFeeAmount = $order->getAttribute('processing_fee_amount');
+        $actualFeeValue = $actual['actual_paystack_fee_pesewas'] ?? null;
+
+        if (!is_numeric($processingFeeAmount) || !is_numeric($actualFeeValue)) {
+            return;
+        }
+
+        $quoted = (int) round((float) $processingFeeAmount * 100);
+        $actualFee = (int) $actualFeeValue;
+
+        if ($quoted === $actualFee) {
+            return;
+        }
+
+        Log::warning('Paystack actual fee differs from quoted processing fee.', [
+            'order_reference' => $order->reference,
+            'quoted_processing_fee_pesewas' => $quoted,
+            'actual_paystack_fee_pesewas' => $actualFee,
+            'gross_pesewas' => $order->gross_pesewas,
+            'actual_payout_share_pesewas' => $actual['actual_payout_share_pesewas'] ?? null,
+            'actual_platform_share_pesewas' => $actual['actual_platform_share_pesewas'] ?? null,
+        ]);
     }
 
     /**

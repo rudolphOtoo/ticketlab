@@ -213,13 +213,13 @@ class PaystackCheckout
             return $terms;
         }
 
+        $netPesewas = PaystackFeeCalculator::toPesewas((string) $order->net_amount);
+
         return [
             ...$terms,
             'subaccount' => $subaccount,
-            'transaction_charge' => max(
-                0,
-                $order->gross_pesewas - PaystackFeeCalculator::toPesewas($order->net_amount),
-            ),
+            // Main account keeps platform + processing fees; the zone receives the ticket net amount.
+            'transaction_charge' => max(0, $order->gross_pesewas - $netPesewas),
             'bearer' => 'account',
         ];
     }
