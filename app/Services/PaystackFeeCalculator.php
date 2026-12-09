@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\PlatformSetting;
+
 /**
  * Paystack Ghana surcharge math engine.
  *
@@ -24,10 +26,24 @@ class PaystackFeeCalculator
      */
     public static function rate(): float
     {
+        $configured = null;
+
+        // Superadmin can change this live via the platform dashboard (stored as a fraction).
         try {
-            $configured = config('payments.paystack.fee_percentage');
+            $raw = PlatformSetting::get('paystack_fee_percentage', null);
+            if (is_numeric($raw) && $raw !== '' && $raw !== null) {
+                $configured = (float) $raw;
+            }
         } catch (\Throwable $e) {
             $configured = null;
+        }
+
+        if ($configured === null) {
+            try {
+                $configured = config('payments.paystack.fee_percentage');
+            } catch (\Throwable $e) {
+                $configured = null;
+            }
         }
 
         if ($configured === null) {

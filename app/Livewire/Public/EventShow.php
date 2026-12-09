@@ -460,7 +460,7 @@ class EventShow extends Component
             'zoneLabel' => strtolower($organization->subdivision_label),
             'maxPerOrder' => self::MAX_PER_ORDER,
             'fee' => [
-                'basis' => PaystackFeeCalculator::DENOMINATOR_BASIS,
+                'basis' => PaystackFeeCalculator::denominatorBasis(),
                 'scale' => PaystackFeeCalculator::SCALE,
                 'platformFee' => PaystackFeeCalculator::toPesewas($this->platformFee($organization)),
             ],
