@@ -268,7 +268,41 @@ class EventShow extends Component
             return;
         }
 
-        $this->appliedOfferId = $result['offer']->id;
+        $offer = $result['offer'];
+
+        // Enforce applicable ticket type and minimum order value.
+        $ticketType = $this->ticketTypeId !== null
+            ? $event->ticketTypes->firstWhere('id', $this->ticketTypeId)
+            : null;
+
+        if ($ticketType !== null) {
+            $net = (float) $ticketType->price * max(1, $this->quantity);
+            $ticketTypeIds = [$ticketType->id];
+
+            if ($offer->applicable_ticket_type_ids !== null
+                && ! in_array($ticketType->id, $offer->applicable_ticket_type_ids, true)) {
+                $this->addError('offerCode', 'This offer does not apply to the selected ticket.');
+
+                return;
+            }
+
+            if ($offer->min_order_value_pesewas !== null
+                && (int) round($net * 100) < (int) $offer->min_order_value_pesewas) {
+                $this->addError('offerCode', 'Your order does not meet the minimum value for this offer.');
+
+                return;
+            }
+
+            $discounted = app(\App\Services\Offers\OfferService::class)->discountedNet($net, $offer, $ticketTypeIds);
+
+            if ($discounted >= $net - 0.0001) {
+                $this->addError('offerCode', 'This offer does not reduce your order total.');
+
+                return;
+            }
+        }
+
+        $this->appliedOfferId = $offer->id;
         $this->flashMessage = 'Offer applied.';
 
         $this->dispatch('checkout-refreshed', config: $this->clientCheckout(
@@ -585,7 +619,11 @@ class EventShow extends Component
         // A fully discounted (free) order never routes money, so a zone without a payout account is fine.
         $offer = $this->appliedOffer();
         if ($offer !== null && $offer->makes_free) {
-            return false;
+            $net = (float) $ticketType->price * max(1, $this->quantity);
+            $discounted = app(\App\Services\Offers\OfferService::class)->discountedNet($net, $offer, [$ticketType->id]);
+            if ($discounted <= 0.0001) {
+                return false;
+            }
         }
 
         if ((float) $ticketType->price <= 0 || app(PaystackSubaccountResolver::class)->forSubdivision($zone) !== null) {
