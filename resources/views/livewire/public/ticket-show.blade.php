@@ -153,6 +153,16 @@
                         @endif
                     </section>
 
+                    <div class="no-print mb-6 rounded-2xl border border-zinc-200 bg-zinc-50 p-5 text-sm text-zinc-800">
+                        <p class="font-semibold">Order summary</p>
+                        <dl class="mt-2 grid gap-1">
+                            <div class="flex justify-between"><dt>Ticket subtotal</dt><dd>GHS {{ number_format((float) $order->net_amount, 2) }}</dd></div>
+                            <div class="flex justify-between"><dt>Platform fee</dt><dd>GHS {{ number_format(max(0, (float) $order->gross_amount - (float) $order->net_amount - (float) $order->fee_amount), 2) }}</dd></div>
+                            <div class="flex justify-between"><dt>Processing fee</dt><dd>GHS {{ number_format((float) $order->fee_amount, 2) }}</dd></div>
+                            <div class="flex justify-between font-semibold"><dt>Total paid</dt><dd>GHS {{ number_format((float) $order->gross_amount, 2) }}</dd></div>
+                        </dl>
+                    </div>
+
                     <div class="space-y-5">
                         @foreach ($attendees as $attendee)
                             <article class="ticket-card overflow-hidden rounded-2xl border border-zinc-200">

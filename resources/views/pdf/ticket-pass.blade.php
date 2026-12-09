@@ -122,6 +122,13 @@
                     <div class="hash">{{ $attendee->qr_code_hash }}</div>
                 </div>
 
+                <table style="margin-top: 10px; font-size: 10px; color: #3f3f46;">
+                    <tr><td>Ticket subtotal</td><td style="text-align: right;">GHS {{ number_format((float) $order->net_amount, 2) }}</td></tr>
+                    <tr><td>Platform fee</td><td style="text-align: right;">GHS {{ number_format(max(0, (float) $order->gross_amount - (float) $order->net_amount - (float) $order->fee_amount), 2) }}</td></tr>
+                    <tr><td>Processing fee</td><td style="text-align: right;">GHS {{ number_format((float) $order->fee_amount, 2) }}</td></tr>
+                    <tr><td style="font-weight: bold;">Total paid</td><td style="text-align: right; font-weight: bold;">GHS {{ number_format((float) $order->gross_amount, 2) }}</td></tr>
+                </table>
+
                 <div class="footer">Present this QR code at the entrance. Each pass is unique and can only be scanned once.</div>
             </div>
         </div>

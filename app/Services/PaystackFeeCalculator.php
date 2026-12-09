@@ -19,6 +19,31 @@ class PaystackFeeCalculator
 
     public const int SCALE = 10_000;
 
+    /**
+     * Configurable fee rate (default 0.0195). Superadmin overrides via PAYSTACK_FEE_PERCENTAGE.
+     */
+    public static function rate(): float
+    {
+        try {
+            $configured = config('payments.paystack.fee_percentage');
+        } catch (\Throwable $e) {
+            $configured = null;
+        }
+
+        if ($configured === null) {
+            $configured = env('PAYSTACK_FEE_PERCENTAGE', self::RATE);
+        }
+
+        $configured = (float) $configured;
+
+        return $configured > 0 ? $configured : self::RATE;
+    }
+
+    public static function denominatorBasis(): int
+    {
+        return (int) round((1 - self::rate()) * self::SCALE);
+    }
+
     public static function grossPesewas(float|int|string $netAmount, float|int|string $platformFee = 0): int
     {
         $netPesewas = self::toPesewas($netAmount);
@@ -31,7 +56,9 @@ class PaystackFeeCalculator
 
         // Integer arithmetic keeps the ceiling exact to the pesewa and avoids
         // binary floating point drift on values such as 0.9805.
-        return intdiv(($chargeablePesewas * self::SCALE) + (self::DENOMINATOR_BASIS - 1), self::DENOMINATOR_BASIS);
+        $basis = self::denominatorBasis();
+
+        return intdiv(($chargeablePesewas * self::SCALE) + ($basis - 1), $basis);
     }
 
     public static function gross(float|int|string $netAmount, float|int|string $platformFee = 0): float
@@ -67,7 +94,7 @@ class PaystackFeeCalculator
             'platform_fee_pesewas' => $platformFeePesewas,
             'processing_fee_pesewas' => $grossPesewas - $netPesewas - $platformFeePesewas,
             'gross_pesewas' => $grossPesewas,
-            'rate' => self::RATE,
+            'rate' => self::rate(),
         ];
     }
 
