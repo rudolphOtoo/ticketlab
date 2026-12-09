@@ -25,6 +25,8 @@
 - [x] Buyer registration stays separate and never creates an organisation.
 - [x] SEO: default meta/OG/Twitter copy now describes general event ticketing and self-service organisation registration; register page labels fixed.
 - [x] Tests: `tests/Feature/Auth/SelfServiceRegistrationTest.php` covers the four user stories.
+- [x] Real-Chromium browser test `tests/Browser/SelfServiceRegistrationTest.php` covers register → pending → banner → approve → audit.
+- [x] Full suite green: 829 passed, 1 skipped (2026-12-09).
 
 ---
 
