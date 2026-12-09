@@ -78,6 +78,10 @@ class EventShow extends Component
 
     public string $customerPhone = '';
 
+    public string $offerCode = '';
+
+    public ?int $appliedOfferId = null;
+
     public ?string $orderReference = null;
 
     public ?string $flashMessage = null;
@@ -171,13 +175,36 @@ class EventShow extends Component
 
         try {
             $order = $pendingOrders->persist($reservation, $orderAttributes);
+
+            // A fully discounted (free) order never touches Paystack: issue tickets directly.
+            if ($order->gross_pesewas <= 0) {
+                if ($this->appliedOffer() !== null) {
+                    app(\App\Services\Offers\OfferService::class)->redeem(
+                        $this->appliedOffer(),
+                        $order,
+                        $order->customer_email,
+                    );
+                }
+
+                app(\App\Services\Payment\OrderFulfillmentService::class)->fulfill($order, [
+                    'status' => 'success',
+                    'amount' => 0,
+                    'currency' => 'GHS',
+                    'reference' => $order->reference,
+                ]);
+
+                $this->redirect(route('public.tickets.show', ['order' => $order->reference]), navigate: true);
+
+                return;
+            }
+
             $session = app(PaystackCheckout::class)->begin($order, $subdivision, [
                 'ticket_type' => $ticketType->name,
                 'quantity' => $reservation->quantity,
                 'organization_id' => $order->organization_id,
                 'subdivision' => $subdivision?->name,
             ]);
-        } catch (InvalidArgumentException|PaystackCheckoutException $exception) {
+        } catch (InvalidArgumentException|PaystackCheckoutException|\Throwable $exception) {
             $this->addError('payment', $exception->getMessage());
 
             return;
@@ -221,6 +248,52 @@ class EventShow extends Component
     public function paymentCancelled(): void
     {
         $this->flashMessage = 'Payment cancelled. Your seats remain reserved for 15 minutes.';
+    }
+
+    public function applyOffer(): void
+    {
+        $event = $this->event();
+        $organization = $event->organization;
+
+        $result = app(\App\Services\Offers\OfferService::class)->resolve(
+            $this->offerCode,
+            $organization,
+            $event,
+            $this->customerEmail !== '' ? $this->customerEmail : null,
+        );
+
+        if ($result['error'] !== null) {
+            $this->addError('offerCode', $result['error']);
+
+            return;
+        }
+
+        $this->appliedOfferId = $result['offer']->id;
+        $this->flashMessage = 'Offer applied.';
+
+        $this->dispatch('checkout-refreshed', config: $this->clientCheckout(
+            $event,
+            $event->ticketTypes->where('is_active', true)->sortBy('price')->values(),
+            $organization->subdivisions->sortBy('name')->values(),
+            $organization,
+        ));
+    }
+
+    public function removeOffer(): void
+    {
+        $this->appliedOfferId = null;
+        $this->offerCode = '';
+        $this->flashMessage = 'Offer removed.';
+
+        $event = $this->event();
+        $organization = $event->organization;
+
+        $this->dispatch('checkout-refreshed', config: $this->clientCheckout(
+            $event,
+            $event->ticketTypes->where('is_active', true)->sortBy('price')->values(),
+            $organization->subdivisions->sortBy('name')->values(),
+            $organization,
+        ));
     }
 
     public function render(): View
@@ -282,7 +355,7 @@ class EventShow extends Component
             // First paint before Alpine starts (and for crawlers); Alpine takes over from the same numbers.
             'initialTicket' => $initialTicket,
             'initialTotals' => PaystackFeeCalculator::breakdown(
-                (($initialTicket['price'] ?? 0) * $this->quantity) / 100,
+                $this->discountedNetForInitial($initialTicket, $organization),
                 $this->platformFee($organization),
             ),
             'speakers' => $speakers,
@@ -363,6 +436,7 @@ class EventShow extends Component
                 'scale' => PaystackFeeCalculator::SCALE,
                 'platformFee' => PaystackFeeCalculator::toPesewas($this->platformFee($organization)),
             ],
+            'offer' => $this->offerConfig($organization),
             'initial' => [
                 'ticketId' => $this->ticketTypeId,
                 'quantity' => $this->quantity,
@@ -397,8 +471,20 @@ class EventShow extends Component
      */
     private function shownTotalDiffers(TicketType $ticketType, int $quantity, Organization $organization): bool
     {
+        $netAmount = round((float) $ticketType->price * $quantity, precision: 2);
+        $offer = $this->appliedOffer();
+        $discountedNet = $netAmount;
+
+        if ($offer !== null) {
+            $discountedNet = app(\App\Services\Offers\OfferService::class)->discountedNet(
+                $netAmount,
+                $offer,
+                [$ticketType->id],
+            );
+        }
+
         $expected = PaystackFeeCalculator::grossPesewas(
-            round((float) $ticketType->price * $quantity, precision: 2),
+            $discountedNet,
             $this->platformFee($organization),
         );
 
@@ -496,6 +582,12 @@ class EventShow extends Component
      */
     private function zoneCannotBePaid(TicketType $ticketType, ?Subdivision $zone): bool
     {
+        // A fully discounted (free) order never routes money, so a zone without a payout account is fine.
+        $offer = $this->appliedOffer();
+        if ($offer !== null && $offer->makes_free) {
+            return false;
+        }
+
         if ((float) $ticketType->price <= 0 || app(PaystackSubaccountResolver::class)->forSubdivision($zone) !== null) {
             return false;
         }
@@ -598,7 +690,20 @@ class EventShow extends Component
 
         $organization = $ticketType->event->organization;
         $netAmount = round((float) $ticketType->price * $quantity, precision: 2);
-        $breakdown = PaystackFeeCalculator::breakdown($netAmount, $this->platformFee($organization));
+        $offer = $this->appliedOffer();
+        $discountedNet = $netAmount;
+        $discountAmount = 0.0;
+
+        if ($offer !== null) {
+            $discountedNet = app(\App\Services\Offers\OfferService::class)->discountedNet(
+                $netAmount,
+                $offer,
+                [$ticketType->id],
+            );
+            $discountAmount = max(0.0, $netAmount - $discountedNet);
+        }
+
+        $breakdown = PaystackFeeCalculator::breakdown($discountedNet, $this->platformFee($organization));
 
         return [
             'organization_id' => $organization->id,
@@ -610,6 +715,9 @@ class EventShow extends Component
             'gross_amount' => $breakdown['gross'],
             'net_amount' => $breakdown['net'],
             'fee_amount' => $breakdown['processing_fee'],
+            'discount_amount' => $discountAmount,
+            'original_gross_amount' => PaystackFeeCalculator::gross($netAmount, $this->platformFee($organization)),
+            'offer_id' => $offer?->id,
             'currency' => 'GHS',
             'metadata' => [
                 'reservation_id' => $reservation->getKey(),
@@ -618,6 +726,8 @@ class EventShow extends Component
                 'quantity' => $quantity,
                 'subdivision_name' => $subdivision?->name,
                 'platform_fee' => $breakdown['platform_fee'],
+                'discount_amount' => $discountAmount,
+                'original_gross' => PaystackFeeCalculator::gross($netAmount, $this->platformFee($organization)),
                 'reservation_expires_at' => $reservation->expires_at->toIso8601String(),
                 'custom_fields' => $customFieldsData,
                 'form_responses' => $rawAnswers,
@@ -922,6 +1032,52 @@ class EventShow extends Component
                 'formFields' => static fn($q) => $q->where('is_active', true)->orderBy('sort_order'),
             ])
             ->findOrFail($this->eventId);
+    }
+
+    private function offerConfig(Organization $organization): ?array
+    {
+        if ($this->appliedOfferId === null) {
+            return null;
+        }
+
+        $offer = \App\Models\Offer::query()->find($this->appliedOfferId);
+
+        if ($offer === null || $offer->organization_id !== $organization->id) {
+            return null;
+        }
+
+        return [
+            'code' => $offer->code,
+            'type' => $offer->type,
+            'value' => (float) $offer->value,
+            'applicableTicketTypeIds' => $offer->applicable_ticket_type_ids,
+            'minOrderValuePesewas' => $offer->min_order_value_pesewas,
+        ];
+    }
+
+    private function appliedOffer(): ?\App\Models\Offer
+    {
+        if ($this->appliedOfferId === null) {
+            return null;
+        }
+
+        return \App\Models\Offer::query()->find($this->appliedOfferId);
+    }
+
+    private function discountedNetForInitial(?array $initialTicket, Organization $organization): float
+    {
+        $net = (($initialTicket['price'] ?? 0) * $this->quantity) / 100;
+        $offer = $this->appliedOffer();
+
+        if ($offer === null) {
+            return $net;
+        }
+
+        return app(\App\Services\Offers\OfferService::class)->discountedNet(
+            $net,
+            $offer,
+            $initialTicket !== null ? [(int) $initialTicket['id']] : [],
+        );
     }
 
     private function platformFee(Organization $organization): float

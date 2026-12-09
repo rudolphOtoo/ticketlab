@@ -71,7 +71,7 @@ class EditOrganization extends Component
 
     public bool $paystackLocked = false;
 
-    /** Super-admin only: flat service fee (GHS per ticket) kept by the main Paystack account. */
+    /** Super-admin only: flat service fee (GHS per order) kept by the main Paystack account. */
     public string $serviceFee = '0';
 
     public bool $smsUsesPlatform = true;

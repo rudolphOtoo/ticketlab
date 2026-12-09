@@ -298,8 +298,8 @@
 
     <section class="{{ $sectionClass }}" data-service-fee>
         <h2 class="text-sm font-bold">Service fee (platform fee)</h2>
-        <p class="text-xs text-[var(--text-secondary)]">
-            Flat amount in GHS kept by the main Paystack account on every paid ticket. Super-admin only.
+                    <p class="text-xs text-[var(--text-secondary)]">
+            Flat amount in GHS kept by the main Paystack account on every paid order. Super-admin only.
             @if (!$organization->paystack_uses_platform)
                 Not applicable while this organisation uses its own Paystack account: the fee is forced to 0.
             @endif
