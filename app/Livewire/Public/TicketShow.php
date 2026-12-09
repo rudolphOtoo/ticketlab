@@ -107,16 +107,46 @@ class TicketShow extends Component
             (int) $attendee->id => $qrCode->svg($attendee->qr_code_hash, 240, 1),
         ]);
 
+        $event = $attendees->first()?->ticketType->event;
+
+        $whatsappLinks = [];
+        if ($order->payment_status === OrderStatus::Paid && $event !== null) {
+            $zonesBySubdivision = $event->zones->keyBy('subdivision_id');
+            $seen = [];
+            foreach ($attendees as $attendee) {
+                $zoneId = $attendee->subdivision_id ?? $order->subdivision_id;
+                if ($zoneId === null || isset($seen[$zoneId])) {
+                    continue;
+                }
+                $seen[$zoneId] = true;
+                $eventZone = $zonesBySubdivision->get($zoneId);
+                if ($eventZone !== null && filled($eventZone->whatsapp_group_link)) {
+                    $whatsappLinks[] = [
+                        'name' => $attendee->subdivision?->name ?? ($order->subdivision?->name ?? 'your zone'),
+                        'url' => $eventZone->whatsapp_group_link,
+                    ];
+                }
+            }
+            if ($seen === [] && $order->subdivision_id !== null) {
+                $eventZone = $zonesBySubdivision->get($order->subdivision_id);
+                if ($eventZone !== null && filled($eventZone->whatsapp_group_link)) {
+                    $whatsappLinks[] = [
+                        'name' => $order->subdivision?->name ?? 'your zone',
+                        'url' => $eventZone->whatsapp_group_link,
+                    ];
+                }
+            }
+        }
+
         return view('livewire.public.ticket-show', [
             'order' => $order,
             'organization' => $organization,
             'attendees' => $attendees,
             'qrCodes' => $qrCodes,
             'isPaid' => $order->payment_status === OrderStatus::Paid,
-            'venue' => ($event = $attendees->first()?->ticketType->event) === null
-                ? null
-                : ZoneVenue::for($event, $order->subdivision),
+            'venue' => $event === null ? null : ZoneVenue::for($event, $order->subdivision),
             'zoneChoices' => $this->zoneChoices($order, $event),
+            'whatsappLinks' => $whatsappLinks,
             'ticketUrl' => route('public.tickets.show', ['order' => $order->reference]),
             'emailStatus' => self::emailStatus($order),
         ]);
