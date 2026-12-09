@@ -11,6 +11,7 @@ use App\Livewire\Admin\DataExportCentral;
 use App\Livewire\Admin\EventCustomizer;
 use App\Livewire\Admin\EventManager;
 use App\Livewire\Admin\EventRefunds;
+use App\Livewire\Admin\EventReset;
 use App\Livewire\Admin\MarketingStudio;
 use App\Livewire\Admin\OfferingRegister;
 use App\Livewire\Admin\OfferManager;
@@ -60,6 +61,7 @@ Route::middleware(['auth', 'subdivision.access'])
         Route::get('events', EventManager::class)->name('events');
         // Paid orders of a cancelled event, per zone, to refund by hand (refunds are not automatic yet)
         Route::get('events/{event}/refunds', EventRefunds::class)->whereNumber('event')->name('events.refunds');
+        Route::get('events/{event}/reset', EventReset::class)->whereNumber('event')->name('events.reset');
 
         // Staff & team management (RBAC)
         Route::get('users', UserManagement::class)->name('users');
