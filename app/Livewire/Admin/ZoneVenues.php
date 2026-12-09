@@ -26,7 +26,7 @@ use Livewire\Component;
 #[Title('Zone Venues')]
 class ZoneVenues extends Component
 {
-    /** @var array<int|string, array{venue: string, address: string, map_url: string, start_at: string, end_at: string}> */
+    /** @var array<int|string, array{venue: string, address: string, map_url: string, whatsapp_group_link: string, start_at: string, end_at: string}> */
     public array $forms = [];
 
     public ?string $flashMessage = null;
@@ -51,6 +51,7 @@ class ZoneVenues extends Component
                 'venue' => $details->venue ?? '',
                 'address' => $details->address ?? '',
                 'map_url' => $details->map_url ?? '',
+                'whatsapp_group_link' => $details->whatsapp_group_link ?? '',
                 'start_at' => $details?->start_at?->format('Y-m-d\TH:i') ?? '',
                 'end_at' => $details?->end_at?->format('Y-m-d\TH:i') ?? '',
             ];
@@ -71,6 +72,7 @@ class ZoneVenues extends Component
             "forms.{$zoneId}.venue" => ['nullable', 'string', 'max:150'],
             "forms.{$zoneId}.address" => ['nullable', 'string', 'max:255'],
             "forms.{$zoneId}.map_url" => ['nullable', 'url:http,https', 'max:2048'],
+            "forms.{$zoneId}.whatsapp_group_link" => ['nullable', 'url', 'max:500'],
             "forms.{$zoneId}.start_at" => ['nullable', 'date'],
             "forms.{$zoneId}.end_at" => ['nullable', 'date', "after_or_equal:forms.{$zoneId}.start_at"],
         ])['forms'][$zoneId];
@@ -80,6 +82,7 @@ class ZoneVenues extends Component
             'venue' => self::blankToNull($validated['venue'] ?? null),
             'address' => self::blankToNull($validated['address'] ?? null),
             'map_url' => self::blankToNull($validated['map_url'] ?? null),
+            'whatsapp_group_link' => self::blankToNull($validated['whatsapp_group_link'] ?? null),
             'start_at' => self::blankToNull($validated['start_at'] ?? null),
             'end_at' => self::blankToNull($validated['end_at'] ?? null),
         ]);

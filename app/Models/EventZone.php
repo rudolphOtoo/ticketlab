@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $venue
  * @property string|null $address
  * @property string|null $map_url
+ * @property string|null $whatsapp_group_link
  * @property CarbonImmutable|null $start_at
  * @property CarbonImmutable|null $end_at
  * @property CarbonImmutable|null $created_at
@@ -37,6 +38,7 @@ class EventZone extends Model
         'venue',
         'address',
         'map_url',
+        'whatsapp_group_link',
         'start_at',
         'end_at',
     ];

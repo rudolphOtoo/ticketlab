@@ -50,6 +50,12 @@
                         @error("forms.{$zone->id}.map_url") <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
                     </div>
 
+                    <div>
+                        <label for="whatsapp-{{ $zone->id }}" class="{{ $labelClass }}">WhatsApp group link</label>
+                        <input id="whatsapp-{{ $zone->id }}" type="url" wire:model="forms.{{ $zone->id }}.whatsapp_group_link" placeholder="https://chat.whatsapp.com/…" class="{{ $inputClass }}" />
+                        @error("forms.{$zone->id}.whatsapp_group_link") <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
+                    </div>
+
                     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
                             <label for="start-{{ $zone->id }}" class="{{ $labelClass }}">Starts (optional)</label>
