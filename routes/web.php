@@ -11,6 +11,12 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', HomeController::class)->name('home');
 
+// TEMPORARY: verify Vercel captures stderr logs. Remove after verification.
+Route::get('verify-log-capture', function () {
+    \Illuminate\Support\Facades\Log::warning('VERIFY_LOG_CAPTURE_'.now()->format('YmdHis'));
+    return 'ok';
+})->name('verify.log.capture');
+
 Route::get('organizations/register', \App\Livewire\Auth\RegisterOrganization::class)
     ->name('organizations.register')
     ->middleware('throttle:5,1');
