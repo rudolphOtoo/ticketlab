@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin;
 
+use App\Models\Organization;
 use App\Models\TicketType;
 use App\Models\User;
 use App\Reports\EventFinancials;
@@ -38,10 +39,15 @@ class AdminOverview extends Component
             ];
         }
 
+        $organization = $user instanceof User && $user->organization_id !== null
+            ? Organization::query()->find($user->organization_id)
+            : null;
+
         return view('livewire.admin.admin-overview', [
             'user' => $user,
             'event' => $event,
             'stats' => $stats,
+            'pendingOrganization' => $organization?->status->isPending() ? $organization : null,
             // Organisation-wide admins get every zone side by side; a zone admin's figures above are already theirs.
             'zoneRows' => $financials === null || $zoneId !== null ? [] : $this->zoneRows($financials),
         ]);

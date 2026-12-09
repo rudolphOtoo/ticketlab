@@ -15,6 +15,17 @@
 - [x] **Track 1 & Track 2 Unified Integration**:
   - Reconciled zombie Flux views, fixed type strictness, resolved 6 merge conflicts, 68/68 Pest tests passing (100% green, 322 assertions), 0 Mago errors. Merged and pushed to `origin/dev` and `origin/feat/track-1-public-checkout`.
 
+## 🟢 Done: Self-service organisation registration (2026-12-09)
+
+- [x] Public form at `/organizations/register` creates a `pending` organisation and its admin, rate-limited to 5/minute.
+- [x] Email verification is required before login; `Registered` event sends the verification link.
+- [x] Pending organisations can draft events but cannot publish them.
+- [x] Admin dashboard shows a pending-review banner for the organisation's users.
+- [x] Super admin approves from the existing Organisations list; the change is written to `platform_audit_logs` (`organization.approved`) with the approver.
+- [x] Buyer registration stays separate and never creates an organisation.
+- [x] SEO: default meta/OG/Twitter copy now describes general event ticketing and self-service organisation registration; register page labels fixed.
+- [x] Tests: `tests/Feature/Auth/SelfServiceRegistrationTest.php` covers the four user stories.
+
 ---
 
 ## 🟢 Done: Multi-church zones release (branch `fix/tenant-branding-isolation`, see AUDIT.md)
@@ -185,7 +196,7 @@
 - [x] Deferred: multi-provider SMS abstraction → `docs/backlog.md`.
 
 ### Follow-ups
-- [ ] Disable `APP_DEBUG` in Vercel production.
+- [x] Disable `APP_DEBUG` in Vercel production (set to `false`).
 - [ ] Rotate Neon DB password and `SCHEDULER_TOKEN`.
 - [ ] Run `media:convert-legacy-cloudinary --execute`, then remove `MEDIA_DISK`/`CLOUDINARY_FOLDER`.
 - [ ] Verify sender domain in Brevo.
