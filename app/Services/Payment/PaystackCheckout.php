@@ -18,10 +18,10 @@ use Illuminate\Support\Facades\Log;
 /**
  * Opens the Paystack transaction for a pending order on the server, with the zone payout split fixed there.
  *
- * Every paid order belongs to a zone with a verified subaccount (otherwise checkout is refused). The zone receives exactly the ticket value:
- * the main account keeps a flat transaction_charge of (platform fee + processing fee) and bears Paystack's fee,
- * which the buyer already covered through the gross-up. This overrides whatever percentage the subaccount was
- * created with, so payouts never depend on dashboard settings.
+ * Every paid order belongs to a zone with a verified subaccount (otherwise checkout is refused). Design B: the zone
+ * bears Paystack's fee, so the main account keeps only the platform fee as its transaction_charge. The buyer already
+ * covered the processing fee through the gross-up. This overrides whatever percentage the subaccount was created with,
+ * so payouts never depend on dashboard settings.
  */
 class PaystackCheckout
 {
@@ -184,6 +184,25 @@ class PaystackCheckout
             : "Online payments for {$zone->name} are unavailable right now. Please try again later or contact the organisers.";
     }
 
+    private function platformFeePesewas(Order $order): int
+    {
+        $organization = $this->organizationFor($order);
+
+        // An organisation on its own Paystack account never pays a platform service fee:
+        // its money stays in its own account, so there is nothing for the platform to keep.
+        if ($organization !== null && $organization->usesOwnPaystack()) {
+            return 0;
+        }
+
+        $fee = max(0.0, (float) ($organization?->settings['platform_fee'] ?? 0));
+
+        if (isset($order->metadata['platform_fee']) && is_numeric($order->metadata['platform_fee'])) {
+            $fee = (float) $order->metadata['platform_fee'];
+        }
+
+        return PaystackFeeCalculator::toPesewas($fee);
+    }
+
     private function organizationFor(Order $order): ?Organization
     {
         $loaded = $order->relationLoaded('organization') ? $order->getRelation('organization') : null;
@@ -216,11 +235,9 @@ class PaystackCheckout
         return [
             ...$terms,
             'subaccount' => $subaccount,
-            'transaction_charge' => max(
-                0,
-                $order->gross_pesewas - PaystackFeeCalculator::toPesewas($order->net_amount),
-            ),
-            'bearer' => 'account',
+            // Design B: the zone bears Paystack's fee, so the main account keeps only the platform fee.
+            'transaction_charge' => max(0, $this->platformFeePesewas($order)),
+            'bearer' => 'subaccount',
         ];
     }
 

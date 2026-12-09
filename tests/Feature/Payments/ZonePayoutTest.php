@@ -109,7 +109,7 @@ function settled_payment(Order $order, array $overrides = []): array
         'currency' => 'GHS',
         'channel' => 'mobile_money',
         'subaccount' => ['subaccount_code' => ZONE_SUBACCOUNT],
-        'fees_split' => ['paystack' => 103, 'integration' => 201, 'subaccount' => 5000],
+        'fees_split' => ['paystack' => 104, 'integration' => 200, 'subaccount' => 5000],
         ...$overrides,
     ];
 }
@@ -149,8 +149,8 @@ test('the zone receives exactly the ticket value and the main account keeps fees
             'currency' => 'GHS',
             'reference' => $order->reference,
             'subaccount' => ZONE_SUBACCOUNT,
-            'transaction_charge' => 304,
-            'bearer' => 'account',
+            'transaction_charge' => 200,
+            'bearer' => 'subaccount',
         ])
         ->and($order->payout_subaccount_code)
         ->toBe(ZONE_SUBACCOUNT)
@@ -240,7 +240,7 @@ test('a payment that settled to the zone subaccount is fulfilled with its split 
         ->and($order->metadata['payout_share_pesewas'])
         ->toBe(5000)
         ->and($order->metadata['platform_share_pesewas'])
-        ->toBe(201)
+        ->toBe(200)
         ->and($order->attendees)
         ->toHaveCount(1);
 });

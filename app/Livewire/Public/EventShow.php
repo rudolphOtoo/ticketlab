@@ -926,6 +926,11 @@ class EventShow extends Component
 
     private function platformFee(Organization $organization): float
     {
+        // An organisation on its own Paystack account pays no platform service fee.
+        if ($organization->usesOwnPaystack()) {
+            return 0.0;
+        }
+
         return max(0.0, (float) ($organization->settings['platform_fee'] ?? 0));
     }
 }
