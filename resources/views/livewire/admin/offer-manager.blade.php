@@ -42,6 +42,32 @@
         </table>
     </div>
 
+    <div class="space-y-2">
+        <h2 class="text-sm font-bold">Recent Redemptions</h2>
+        <div class="overflow-x-auto rounded-2xl border border-[var(--border-hairline)]">
+            <table class="w-full text-xs">
+                <thead class="bg-[var(--bg-subtle)]">
+                    <tr>
+                        <th class="px-3 py-2 text-left">Offer</th>
+                        <th class="px-3 py-2 text-left">Customer</th>
+                        <th class="px-3 py-2 text-left">Redeemed at</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse ($redemptions as $r)
+                        <tr class="border-t border-[var(--border-hairline)]">
+                            <td class="px-3 py-2 font-mono">{{ $r->offer?->code }}</td>
+                            <td class="px-3 py-2">{{ $r->customer_email }}</td>
+                            <td class="px-3 py-2">{{ $r->redeemed_at?->format('Y-m-d H:i') }}</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="3" class="px-3 py-4 text-center text-[var(--text-secondary)]">No redemptions yet.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+
     @if ($isModalOpen)
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
             <div class="w-full max-w-lg rounded-2xl bg-[var(--bg-surface)] p-6 space-y-4">
@@ -101,6 +127,19 @@
                         @error('endsAt') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
                     </div>
                 </div>
+
+                @if ($ticketTypes->isNotEmpty())
+                    <div>
+                        <label class="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">Applicable ticket types (leave empty for all)</label>
+                        <div class="flex flex-wrap gap-2">
+                            @foreach ($ticketTypes as $tt)
+                                <label class="flex items-center gap-1 text-xs">
+                                    <input type="checkbox" wire:model="applicableTicketTypeIds" value="{{ $tt->id }}" /> {{ $tt->name }}
+                                </label>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
 
                 <label class="flex items-center gap-2 text-xs">
                     <input type="checkbox" wire:model="isActive" /> Active
