@@ -93,6 +93,15 @@
                         </div>
                     @endif
 
+                    @if ($whatsappLinks !== [])
+                        <div class="no-print mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-950" data-whatsapp-group>
+                            <p class="font-semibold">Join your zone's WhatsApp group</p>
+                            @foreach ($whatsappLinks as $link)
+                                <p class="mt-1"><a href="{{ $link['url'] }}" target="_blank" rel="noopener noreferrer" class="font-semibold underline">{{ $link['name'] }} group</a></p>
+                            @endforeach
+                        </div>
+                    @endif
+
                     <section class="no-print mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-950" data-your-ticket>
                         <p class="text-base font-semibold">This page is your ticket</p>
                         <p class="mt-1 text-emerald-900/80">Show the QR {{ $attendees->count() === 1 ? 'code' : 'codes' }} below at the gate, from this page or the PDF. Save the link or the PDF now; the email is only a backup copy.</p>

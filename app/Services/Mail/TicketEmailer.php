@@ -86,7 +86,7 @@ final class TicketEmailer
         }
 
         $order = Order::query()
-            ->with(['attendees.ticketType.event', 'attendees.subdivision', 'organization'])
+            ->with(['attendees.ticketType.event.zones', 'attendees.subdivision', 'organization'])
             ->find($orderId);
 
         if (
