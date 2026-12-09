@@ -63,6 +63,21 @@ class DatabaseSeeder extends Seeder
         $this->church('Demo Church Conference', 'demo-church', 'Demo Church Conference 2027', 'Demo Convention Hall');
         $this->church('Demo Youth Fellowship', 'demo-youth', 'Demo Youth Camp 2027', 'Demo Camp Grounds');
 
+        // A zone-scoped staff account that mirrors the manually-managed staff@ticketlab.test account in production,
+        // so local development and staging exercise the staff surface (door scanner + cash desk) and its redirects.
+        $staffOrg = Organization::query()->where('slug', 'demo-church')->first();
+        if ($staffOrg !== null) {
+            $staffZone = $staffOrg->subdivisions()->where('slug', 'accra')->first();
+            $staff = $this->user('staff@ticketlab.test', 'TicketLab Staff');
+            $staff->assignMembership('staff', $staffOrg->id, $staffZone?->id);
+            $this->logins[] = [
+                'role' => 'Staff',
+                'organisation' => $staffOrg->name,
+                'zone' => $staffZone?->name ?? 'All',
+                'email' => $staff->email,
+            ];
+        }
+
         $this->command?->info('Demo logins (password for every account: ' . self::DEMO_PASSWORD . ')');
         $this->command?->table(['Role', 'Organisation', 'Zone', 'Email'], $this->logins);
     }
