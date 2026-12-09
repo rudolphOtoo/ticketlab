@@ -52,12 +52,19 @@ class PaystackFeeCalculator
 
         $configured = (float) $configured;
 
-        return $configured > 0 ? $configured : self::RATE;
+        // Guard against a rate that would make the denominator zero or negative.
+        if ($configured <= 0 || $configured >= 1) {
+            return self::RATE;
+        }
+
+        return $configured;
     }
 
     public static function denominatorBasis(): int
     {
-        return (int) round((1 - self::rate()) * self::SCALE);
+        $basis = (int) round((1 - self::rate()) * self::SCALE);
+
+        return $basis > 0 ? $basis : 1;
     }
 
     public static function grossPesewas(float|int|string $netAmount, float|int|string $platformFee = 0): int
