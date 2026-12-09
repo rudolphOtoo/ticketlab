@@ -309,6 +309,51 @@
         @endif
     </div>
 
+    <!-- Paystack Processing Fee (global) -->
+    <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6 shadow-2xs space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+            <div>
+                <h2 class="text-sm font-bold text-[var(--text-primary)]">Paystack Processing Fee</h2>
+                <p class="text-xs text-[var(--text-secondary)] mt-1">
+                    Buyer-pays rate used to gross up checkout totals. Change it here; new checkouts use the new rate. Default 1.95%.
+                </p>
+            </div>
+            <div class="flex items-center gap-2">
+                <button
+                    type="button"
+                    wire:click="savePaystackFee"
+                    wire:loading.attr="disabled"
+                    class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold shadow-xs active:scale-[0.97] hover:opacity-95 disabled:opacity-50 transition cursor-pointer"
+                >
+                    <span wire:loading.remove wire:target="savePaystackFee">Save Fee</span>
+                    <span wire:loading wire:target="savePaystackFee">Saving...</span>
+                </button>
+            </div>
+        </div>
+
+        @if ($settingSuccessMessage && str_contains($settingSuccessMessage, 'Paystack'))
+            <div class="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3.5 flex items-center justify-between text-xs font-medium text-emerald-800 dark:text-emerald-200">
+                <span>{{ $settingSuccessMessage }}</span>
+                <button type="button" wire:click="$set('settingSuccessMessage', null)" class="text-emerald-700 hover:text-emerald-900 cursor-pointer text-sm">✕</button>
+            </div>
+        @endif
+
+        <div class="flex items-center gap-3 max-w-xs">
+            <input
+                type="number"
+                step="0.01"
+                min="0"
+                max="100"
+                wire:model="paystackFee"
+                class="w-full px-3.5 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-xs text-[var(--text-primary)] focus:border-[var(--color-primary)] focus:outline-hidden"
+            />
+            <span class="text-xs text-[var(--text-secondary)]">%</span>
+        </div>
+        @error('paystackFee')
+            <p class="text-xs text-rose-500">{{ $message }}</p>
+        @enderror
+    </div>
+
     <!-- Tenant Roster & Fleet Operations -->
     <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xs overflow-hidden">
         

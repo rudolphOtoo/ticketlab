@@ -11,6 +11,8 @@ use App\Models\Attendee;
 use App\Models\Event;
 use App\Models\Order;
 use App\Models\Organization;
+use App\Models\PlatformAuditLog;
+use App\Services\PaystackFeeCalculator;
 use App\Models\SchedulerRun;
 use App\Services\Mail\MailQuota;
 use App\Services\Mail\TicketEmailer;
@@ -43,6 +45,9 @@ class PlatformDashboard extends Component
 
     public ?string $homeOrgSlug = null;
 
+    /** Paystack processing fee rate shown as a percentage (e.g. 1.95). */
+    public string $paystackFee = '1.95';
+
     public ?string $settingSuccessMessage = null;
 
     public function mount(): void
@@ -54,6 +59,7 @@ class PlatformDashboard extends Component
 
         $this->deploymentMode = (string) \App\Models\PlatformSetting::get('deployment_mode', 'platform');
         $this->homeOrgSlug = \App\Models\PlatformSetting::getHomeOrgSlug();
+        $this->paystackFee = (string) (PaystackFeeCalculator::rate() * 100);
     }
 
     public function savePlatformSettings(): void
@@ -78,6 +84,40 @@ class PlatformDashboard extends Component
         $this->settingSuccessMessage = $this->deploymentMode === 'dedicated'
             ? "Runtime mode updated to Dedicated Bespoke Client ({$this->homeOrgSlug}). Root / now serves this client."
             : 'Runtime mode updated to Multi-Tenant Platform Hub. Root / now serves discovery hub.';
+    }
+
+    public function savePaystackFee(): void
+    {
+        $user = auth()->user();
+        if ($user === null || !$user->isSuperAdmin()) {
+            abort(403);
+        }
+
+        $this->validate([
+            'paystackFee' => ['required', 'numeric', 'min:0', 'max:100'],
+        ]);
+
+        $fraction = (float) $this->paystackFee / 100;
+        if ($fraction <= 0) {
+            $fraction = PaystackFeeCalculator::RATE;
+            $this->paystackFee = (string) ($fraction * 100);
+        }
+
+        $before = PaystackFeeCalculator::rate();
+
+        \App\Models\PlatformSetting::set('paystack_fee_percentage', $fraction);
+
+        PlatformAuditLog::create([
+            'user_id' => $user->id,
+            'organization_id' => null,
+            'organization_name' => 'Platform',
+            'organization_slug' => 'platform',
+            'action' => 'platform.paystack_fee_updated',
+            'reason' => 'Paystack processing fee rate changed.',
+            'details' => ['before' => $before, 'after' => $fraction],
+        ]);
+
+        $this->settingSuccessMessage = 'Paystack processing fee updated to ' . $this->paystackFee . '%.';
     }
 
     public function viewTenant(int $tenantId): void
