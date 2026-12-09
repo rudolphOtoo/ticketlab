@@ -233,8 +233,11 @@ class PlatformDashboard extends Component
             })
             ->count();
 
-        // Platform fee accumulator: GHS 3.00 per paid ticket sold
-        $this->platformFeeAccumulator = $this->paidTicketsCount * 3.00;
+        // Platform fee accumulator: sum of the service fee recorded on each paid order.
+        $this->platformFeeAccumulator = (float) Order::query()
+            ->where('payment_status', OrderStatus::Paid->value)
+            ->get(['metadata'])
+            ->sum(static fn (Order $order): float => (float) ($order->metadata['platform_fee'] ?? 0));
 
         // Fetch tenants with aggregated event counts
         $tenantQuery = Organization::query()
