@@ -13,6 +13,7 @@ use App\Livewire\Admin\EventManager;
 use App\Livewire\Admin\EventRefunds;
 use App\Livewire\Admin\MarketingStudio;
 use App\Livewire\Admin\OfferingRegister;
+use App\Livewire\Admin\OfferManager;
 use App\Livewire\Admin\QueueMonitor;
 use App\Livewire\Admin\SubdivisionManager;
 use App\Livewire\Admin\TicketManager;
@@ -76,6 +77,9 @@ Route::middleware(['auth', 'subdivision.access'])
 
         // Offerings & seeds collected offline per zone and event day
         Route::get('offerings', OfferingRegister::class)->name('offerings');
+
+        // Offer / discount codes
+        Route::get('offers', OfferManager::class)->name('offers');
 
         // Scoped attendee rosters & CSV export
         Route::get('attendees', AttendeeRoster::class)->name('attendees');
