@@ -98,7 +98,7 @@
                     </div>
                     <div>
                         <label class="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">Event (optional)</label>
-                        <select wire:model="eventId" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
+                        <select wire:model.live="eventId" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
                             <option value="">All events (org-wide)</option>
                             @foreach ($events as $event)
                                 <option value="{{ $event->id }}">{{ $event->title }}</option>

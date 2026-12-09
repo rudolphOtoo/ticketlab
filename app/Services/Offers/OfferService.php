@@ -58,20 +58,31 @@ class OfferService
     }
 
     /**
-     * Compute the discounted net amount (in currency units) for an order.
+     * Returns a human-readable reason when the offer does not apply to this order, or null when it applies.
      */
-    public function discountedNet(float $netAmount, Offer $offer, array $ticketTypeIds = []): float
+    public function inapplicableReason(Offer $offer, float $netAmount, array $ticketTypeIds = []): ?string
     {
         if ($offer->applicable_ticket_type_ids !== null && $ticketTypeIds !== []) {
-            // If no applicable types match, no discount.
             $applicable = array_intersect($ticketTypeIds, $offer->applicable_ticket_type_ids);
 
             if ($applicable === []) {
-                return $netAmount;
+                return 'This offer does not apply to the selected ticket.';
             }
         }
 
         if ($offer->min_order_value_pesewas !== null && (int) round($netAmount * 100) < $offer->min_order_value_pesewas) {
+            return 'Your order does not meet the minimum value for this offer.';
+        }
+
+        return null;
+    }
+
+    /**
+     * Compute the discounted net amount (in currency units) for an order.
+     */
+    public function discountedNet(float $netAmount, Offer $offer, array $ticketTypeIds = []): float
+    {
+        if ($this->inapplicableReason($offer, $netAmount, $ticketTypeIds) !== null) {
             return $netAmount;
         }
 

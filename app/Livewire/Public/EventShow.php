@@ -15,6 +15,7 @@ use App\Services\Payment\OrderFulfillmentService;
 use App\Services\Payment\PaystackCheckout;
 use App\Services\Payment\PaystackCheckoutException;
 use App\Services\Payment\PaystackGateway;
+use App\Services\Offers\OfferService;
 use App\Services\Payment\PaystackSubaccountResolver;
 use App\Services\Payment\PendingOrderService;
 use App\Services\PaystackFeeCalculator;
@@ -179,14 +180,14 @@ class EventShow extends Component
             // A fully discounted (free) order never touches Paystack: issue tickets directly.
             if ($order->gross_pesewas <= 0) {
                 if ($this->appliedOffer() !== null) {
-                    app(\App\Services\Offers\OfferService::class)->redeem(
+                    $this->offerService()->redeem(
                         $this->appliedOffer(),
                         $order,
                         $order->customer_email,
                     );
                 }
 
-                app(\App\Services\Payment\OrderFulfillmentService::class)->fulfill($order, [
+                app(OrderFulfillmentService::class)->fulfill($order, [
                     'status' => 'success',
                     'amount' => 0,
                     'currency' => 'GHS',
@@ -255,7 +256,7 @@ class EventShow extends Component
         $event = $this->event();
         $organization = $event->organization;
 
-        $result = app(\App\Services\Offers\OfferService::class)->resolve(
+        $result = $this->offerService()->resolve(
             $this->offerCode,
             $organization,
             $event,
@@ -279,21 +280,14 @@ class EventShow extends Component
             $net = (float) $ticketType->price * max(1, $this->quantity);
             $ticketTypeIds = [$ticketType->id];
 
-            if ($offer->applicable_ticket_type_ids !== null
-                && ! in_array($ticketType->id, $offer->applicable_ticket_type_ids, true)) {
-                $this->addError('offerCode', 'This offer does not apply to the selected ticket.');
+            $reason = $this->offerService()->inapplicableReason($offer, $net, $ticketTypeIds);
+            if ($reason !== null) {
+                $this->addError('offerCode', $reason);
 
                 return;
             }
 
-            if ($offer->min_order_value_pesewas !== null
-                && (int) round($net * 100) < (int) $offer->min_order_value_pesewas) {
-                $this->addError('offerCode', 'Your order does not meet the minimum value for this offer.');
-
-                return;
-            }
-
-            $discounted = app(\App\Services\Offers\OfferService::class)->discountedNet($net, $offer, $ticketTypeIds);
+            $discounted = $this->offerService()->discountedNet($net, $offer, $ticketTypeIds);
 
             if ($discounted >= $net - 0.0001) {
                 $this->addError('offerCode', 'This offer does not reduce your order total.');
@@ -510,7 +504,7 @@ class EventShow extends Component
         $discountedNet = $netAmount;
 
         if ($offer !== null) {
-            $discountedNet = app(\App\Services\Offers\OfferService::class)->discountedNet(
+            $discountedNet = $this->offerService()->discountedNet(
                 $netAmount,
                 $offer,
                 [$ticketType->id],
@@ -620,7 +614,7 @@ class EventShow extends Component
         $offer = $this->appliedOffer();
         if ($offer !== null && $offer->makes_free) {
             $net = (float) $ticketType->price * max(1, $this->quantity);
-            $discounted = app(\App\Services\Offers\OfferService::class)->discountedNet($net, $offer, [$ticketType->id]);
+            $discounted = $this->offerService()->discountedNet($net, $offer, [$ticketType->id]);
             if ($discounted <= 0.0001) {
                 return false;
             }
@@ -733,7 +727,7 @@ class EventShow extends Component
         $discountAmount = 0.0;
 
         if ($offer !== null) {
-            $discountedNet = app(\App\Services\Offers\OfferService::class)->discountedNet(
+            $discountedNet = $this->offerService()->discountedNet(
                 $netAmount,
                 $offer,
                 [$ticketType->id],
@@ -1102,6 +1096,11 @@ class EventShow extends Component
         return \App\Models\Offer::query()->find($this->appliedOfferId);
     }
 
+    private function offerService(): OfferService
+    {
+        return app(OfferService::class);
+    }
+
     private function discountedNetForInitial(?array $initialTicket, Organization $organization): float
     {
         $net = (($initialTicket['price'] ?? 0) * $this->quantity) / 100;
@@ -1111,7 +1110,7 @@ class EventShow extends Component
             return $net;
         }
 
-        return app(\App\Services\Offers\OfferService::class)->discountedNet(
+        return $this->offerService()->discountedNet(
             $net,
             $offer,
             $initialTicket !== null ? [(int) $initialTicket['id']] : [],
