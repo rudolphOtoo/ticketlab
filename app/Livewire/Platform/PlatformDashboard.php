@@ -94,7 +94,7 @@ class PlatformDashboard extends Component
         }
 
         $this->validate([
-            'paystackFee' => ['required', 'numeric', 'min:0', 'max:100'],
+            'paystackFee' => ['required', 'numeric', 'min:0', 'max:99.99'],
         ]);
 
         $fraction = (float) $this->paystackFee / 100;
