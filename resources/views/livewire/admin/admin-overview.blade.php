@@ -39,6 +39,13 @@
         @endif
     </div>
 
+    @if ($pendingOrganization)
+        <div class="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-[var(--text-primary)]" data-pending-banner>
+            <p class="font-semibold">Your organisation is pending review</p>
+            <p class="mt-1 text-[var(--text-secondary)]">The TicketLab team will review <strong>{{ $pendingOrganization->name }}</strong>. You can prepare events and upload banners, but you cannot publish them yet.</p>
+        </div>
+    @endif
+
     @if ($event === null)
         <div class="rounded-3xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] p-10 text-center">
             <h2 class="text-sm font-semibold">Start by creating your first event</h2>

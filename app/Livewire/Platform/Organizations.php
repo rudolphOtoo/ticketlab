@@ -7,6 +7,7 @@ namespace App\Livewire\Platform;
 use App\Enums\OrderStatus;
 use App\Enums\OrganizationStatus;
 use App\Models\Organization;
+use App\Models\PlatformAuditLog;
 use App\Models\Subdivision;
 use App\Models\User;
 use App\Notifications\OrganizationAdminInvitation;
@@ -53,6 +54,16 @@ class Organizations extends Component
             'status' => OrganizationStatus::Active->value,
             'status_changed_at' => now(),
         ])->save();
+
+        PlatformAuditLog::query()->create([
+            'user_id' => Auth::id(),
+            'organization_id' => $organization->id,
+            'organization_name' => $organization->name,
+            'organization_slug' => $organization->slug,
+            'action' => 'organization.approved',
+            'reason' => 'Self-service registration approved.',
+            'details' => ['from' => OrganizationStatus::Pending->value, 'to' => OrganizationStatus::Active->value],
+        ]);
 
         $this->flashMessage = "{$organization->name} is now active.";
     }
