@@ -10,6 +10,7 @@ use App\Models\Organization;
 use App\Models\Subdivision;
 use App\Models\User;
 use App\Notifications\OrganizationAdminInvitation;
+use App\Rules\OrganizationSlug;
 use App\Services\Media\CloudinaryClient;
 use App\Services\Sms\Arkesel\ArkeselClient;
 use App\Services\Sms\Arkesel\ArkeselConfig;
@@ -195,14 +196,7 @@ class OnboardOrganization extends Component
         $this->validate(
             [
                 'name' => ['required', 'string', 'max:150'],
-                'slug' => [
-                    'required',
-                    'string',
-                    'max:80',
-                    'alpha_dash',
-                    Rule::notIn(Organization::RESERVED_SLUGS),
-                    Rule::unique(Organization::class, 'slug'),
-                ],
+                'slug' => OrganizationSlug::rules(),
                 'subdivisionLabel' => ['required', 'string', 'max:30'],
                 'contactEmail' => ['required', 'email', 'max:255'],
                 'contactPhone' => ['nullable', 'string', 'max:30', 'regex:/^\+?[0-9 ()-]{7,20}$/'],

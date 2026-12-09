@@ -6,6 +6,7 @@ namespace App\Livewire\Auth;
 
 use App\Models\Organization;
 use App\Models\User;
+use App\Rules\OrganizationSlug;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
@@ -60,14 +61,7 @@ class RegisterOrganization extends Component
 
         $this->validate([
             'name' => ['required', 'string', 'max:150'],
-            'slug' => [
-                'required',
-                'string',
-                'max:80',
-                'alpha_dash',
-                Rule::notIn(Organization::RESERVED_SLUGS),
-                Rule::unique(Organization::class, 'slug'),
-            ],
+            'slug' => OrganizationSlug::rules(),
             'subdivisionLabel' => ['required', 'string', 'max:30'],
             'adminName' => ['required', 'string', 'max:255'],
             'adminEmail' => ['required', 'email', 'max:255', Rule::unique(User::class, 'email')],
