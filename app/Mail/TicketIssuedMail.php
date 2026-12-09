@@ -29,6 +29,7 @@ class TicketIssuedMail extends Mailable
             'order' => $this->order,
             'eventTitle' => $this->eventTitle(),
             'venue' => $this->venue(),
+            'whatsappLinks' => $this->whatsappLinks(),
             'ticketUrl' => route('public.tickets.show', ['order' => $this->order->reference]),
         ]);
     }
@@ -60,5 +61,52 @@ class TicketIssuedMail extends Mailable
         $firstPass = $this->order->attendees->first();
 
         return $firstPass === null ? 'your event' : $firstPass->ticketType->event->title;
+    }
+
+    /**
+     * @return list<array{name: string, url: string}>
+     */
+    private function whatsappLinks(): array
+    {
+        $event = $this->order->attendees->first()?->ticketType->event;
+
+        if ($event === null) {
+            return [];
+        }
+
+        $zonesBySubdivision = $event->zones->keyBy('subdivision_id');
+        $links = [];
+        $seen = [];
+
+        foreach ($this->order->attendees as $attendee) {
+            $zoneId = $attendee->subdivision_id ?? $this->order->subdivision_id;
+
+            if ($zoneId === null || isset($seen[$zoneId])) {
+                continue;
+            }
+
+            $seen[$zoneId] = true;
+            $eventZone = $zonesBySubdivision->get($zoneId);
+
+            if ($eventZone !== null && filled($eventZone->whatsapp_group_link)) {
+                $links[] = [
+                    'name' => $attendee->subdivision?->name ?? ($this->order->subdivision?->name ?? 'your zone'),
+                    'url' => $eventZone->whatsapp_group_link,
+                ];
+            }
+        }
+
+        if ($seen === [] && $this->order->subdivision_id !== null) {
+            $eventZone = $zonesBySubdivision->get($this->order->subdivision_id);
+
+            if ($eventZone !== null && filled($eventZone->whatsapp_group_link)) {
+                $links[] = [
+                    'name' => $this->order->subdivision?->name ?? 'your zone',
+                    'url' => $eventZone->whatsapp_group_link,
+                ];
+            }
+        }
+
+        return $links;
     }
 }

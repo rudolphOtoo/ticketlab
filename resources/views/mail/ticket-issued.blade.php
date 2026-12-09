@@ -12,6 +12,13 @@
             @if ($venue->place())<strong>Where:</strong> {{ $venue->place() }}@if ($venue->mapUrl) (<a href="{{ $venue->mapUrl }}">map</a>)@endif @endif
         </p>
     @endif
+    @if (! empty($whatsappLinks))
+        <p style="margin:0 0 12px;">
+            @foreach ($whatsappLinks as $link)
+                Join your {{ $link['name'] }} WhatsApp group: <a href="{{ $link['url'] }}">{{ $link['url'] }}</a><br>
+            @endforeach
+        </p>
+    @endif
     <p style="margin:0 0 12px;">Your {{ $order->attendees->count() === 1 ? 'pass is' : $order->attendees->count() . ' passes are' }} attached as a PDF. Each QR code admits one person at the gate.</p>
     <p style="margin:20px 0;">
         <a href="{{ $ticketUrl }}" style="display:inline-block;padding:10px 18px;border-radius:10px;background:#18181b;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;">View passes online</a>
