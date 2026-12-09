@@ -7,7 +7,6 @@ namespace App\Livewire\Platform;
 use App\Livewire\Concerns\UploadsImages;
 use App\Models\AuditLog;
 use App\Models\Organization;
-use App\Models\RetiredOrganizationSlug;
 use App\Models\Subdivision;
 use App\Models\User;
 use App\Notifications\OrganizationAdminInvitation;
@@ -18,7 +17,6 @@ use App\Services\Media\CloudinaryImage;
 use App\Services\Payment\PaystackConfig;
 use App\Services\Payment\PaystackSubaccountResolver;
 use App\Support\MediaUrl;
-use Closure;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -204,14 +202,6 @@ class OnboardOrganization extends Component
                     'alpha_dash',
                     Rule::notIn(Organization::RESERVED_SLUGS),
                     Rule::unique(Organization::class, 'slug'),
-                    // A deleted organisation's address stays reserved, so its old links never reach someone else.
-                    static function (string $attribute, mixed $value, Closure $fail): void {
-                        if (RetiredOrganizationSlug::query()->where('slug', $value)->exists()) {
-                            $fail(
-                                'That address belonged to a deleted organisation and stays reserved. Choose another.',
-                            );
-                        }
-                    },
                 ],
                 'subdivisionLabel' => ['required', 'string', 'max:30'],
                 'contactEmail' => ['required', 'email', 'max:255'],

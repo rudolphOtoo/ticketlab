@@ -10,7 +10,6 @@ use App\Models\Event;
 use App\Models\Order;
 use App\Models\Organization;
 use App\Models\PlatformAuditLog;
-use App\Models\RetiredOrganizationSlug;
 use App\Models\SessionLedger;
 use App\Models\Subdivision;
 use App\Models\User;
@@ -76,7 +75,8 @@ final readonly class OrganizationLifecycle
 
     /**
      * Deletes an organisation that never took an order or a payment: its zones, users, events (all empty) and its
-     * Cloudinary folder. Its web address stays reserved. Returns the reason instead when it can't be deleted.
+     * Cloudinary folder. Its web address becomes free, so a new organisation can take it. Returns the reason instead
+     * when it can't be deleted.
      */
     public function delete(Organization $organization, User $actor, string $reason): ?string
     {
@@ -108,12 +108,6 @@ final readonly class OrganizationLifecycle
                 'zones' => Subdivision::query()->where('organization_id', $locked->id)->count(),
                 'users' => (clone $users)->pluck('email')->all(),
             ]);
-            RetiredOrganizationSlug::query()->create([
-                'slug' => $locked->slug,
-                'organization_name' => $locked->name,
-                'retired_at' => now(),
-            ]);
-
             // Its users have no other organisation; the database would only detach them.
             $users->delete();
             // Zones, events and everything under them (tiers, programme, holds), and the organisation's own audit trail.
