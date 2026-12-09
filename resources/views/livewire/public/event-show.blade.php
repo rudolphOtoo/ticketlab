@@ -419,29 +419,37 @@
                     </div>
                 @endif
 
-                <!-- Additional Event Information Overview -->
-                @if ($formFields->isNotEmpty())
-                    <div class="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-md sm:p-8 space-y-4">
-                        <div>
-                            <h2 class="text-xl font-bold tracking-tight text-[var(--text-primary)]">Event Information</h2>
-                        </div>
-                        <div class="grid gap-2.5 sm:grid-cols-2">
-                            @foreach ($formFields as $field)
-                                <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-3.5">
-                                    <p class="text-xs font-bold text-[var(--text-primary)]">
-                                        {{ $field->label }}
-                                        @if ($field->is_required)
-                                            <span class="text-rose-500">*</span>
-                                        @endif
-                                    </p>
-                                    @if ($field->placeholder)
-                                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">{{ $field->placeholder }}</p>
-                                    @endif
-                                </div>
-                            @endforeach
-                        </div>
+                <!-- Event Information Overview: real event details, not the questionnaire. -->
+                <div class="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-md sm:p-8 space-y-4">
+                    <div>
+                        <h2 class="text-xl font-bold tracking-tight text-[var(--text-primary)]">Event Information</h2>
                     </div>
-                @endif
+                    <div class="grid gap-2.5 sm:grid-cols-2">
+                        <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-3.5">
+                            <p class="text-xs font-bold text-[var(--text-primary)]">Date</p>
+                            <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">{{ $event->start_at->format('l, j F Y') }}@if (! $event->start_at->isSameDay($event->end_at)) – {{ $event->end_at->format('l, j F Y') }}@endif</p>
+                            <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">{{ $event->start_at->format('g:i A') }} – {{ $event->end_at->format('g:i A') }}</p>
+                        </div>
+                        @if ($event->venue)
+                            <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-3.5">
+                                <p class="text-xs font-bold text-[var(--text-primary)]">Venue</p>
+                                <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">📍 {{ $event->venue }}</p>
+                            </div>
+                        @endif
+                        @foreach ($subdivisions as $zone)
+                            @php $zv = $zoneVenues[$zone->id] ?? null; @endphp
+                            <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-3.5">
+                                <p class="text-xs font-bold text-[var(--text-primary)]">{{ $zone->name }}</p>
+                                @if ($zv)
+                                    <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">{{ $zv->when() }}</p>
+                                    @if ($zv->place())
+                                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">📍 {{ $zv->place() }}</p>
+                                    @endif
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
             </section>
 
             <!-- Order Summary Sticky Card (Right Rail): worked out in the browser from the same fee formula as the server -->
