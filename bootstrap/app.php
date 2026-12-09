@@ -56,6 +56,14 @@ $app = Application::configure(basePath: dirname(__DIR__))
     ->create();
 
 if (($_SERVER['VERCEL'] ?? $_ENV['VERCEL'] ?? null) !== null) {
+    // Never leak stack traces to users on Vercel; errors go to stderr (Vercel dashboard).
+    putenv('APP_DEBUG=false');
+    $_ENV['APP_DEBUG'] = 'false';
+    $_SERVER['APP_DEBUG'] = 'false';
+    putenv('LOG_CHANNEL=stack');
+    putenv('LOG_STACK=stderr');
+    $_ENV['LOG_STACK'] = 'stderr';
+    $_SERVER['LOG_STACK'] = 'stderr';
     $app->useStoragePath('/tmp/storage');
 
     $directories = [
