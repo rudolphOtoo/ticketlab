@@ -18,7 +18,8 @@ use Livewire\Livewire;
  * 1. A seller registers an organisation and admin account; the organisation is pending and email verification is sent.
  * 2. The admin can sign in, but sees a pending-review banner on the dashboard.
  * 3. A super admin approves the organisation; the audit trail records who approved it.
- * 4. Public buyer registration never creates an organisation.
+ * 4. A super admin rejects the organisation; it is archived and the audit trail records who rejected it.
+ * 5. Public buyer registration never creates an organisation.
  */
 
 it('creates a pending organisation and admin, and sends a verification email', function (): void {
@@ -77,6 +78,46 @@ it('lets a super admin approve and records who approved in the audit log', funct
         ->and($log->user_id)->toBe($superAdmin->id)
         ->and($log->organization_id)->toBe($organization->id)
         ->and($log->details)->toBe(['from' => 'pending', 'to' => 'active']);
+});
+
+it('lets a super admin reject and records who rejected in the audit log', function (): void {
+    $superAdmin = User::factory()->create()->assignMembership('super_admin', null);
+    $organization = Organization::factory()->create([
+        'slug' => 'bad-org',
+        'name' => 'Bad Org',
+        'status' => OrganizationStatus::Pending,
+    ]);
+
+    $page = Livewire::actingAs($superAdmin)->test(Organizations::class);
+    $page->set('rejectingId', $organization->id)->assertSee('Reject and archive?');
+    $page->call('reject', $organization->id)->assertSee('was rejected');
+
+    expect($organization->fresh()->status)->toBe(OrganizationStatus::Archived);
+
+    $log = PlatformAuditLog::query()->sole();
+
+    expect($log->action)->toBe('organization.rejected')
+        ->and($log->user_id)->toBe($superAdmin->id)
+        ->and($log->organization_id)->toBe($organization->id)
+        ->and($log->details)->toBe(['from' => 'pending', 'to' => 'archived'])
+        ->and($page->get('rejectingId'))->toBeNull();
+});
+
+it('rejects nobody except a pending organisation', function (): void {
+    $superAdmin = User::factory()->create()->assignMembership('super_admin', null);
+    $organization = Organization::factory()->create([
+        'slug' => 'active-org',
+        'name' => 'Active Org',
+        'status' => OrganizationStatus::Active,
+    ]);
+
+    Livewire::actingAs($superAdmin)
+        ->test(Organizations::class)
+        ->call('reject', $organization->id)
+        ->assertSee('not pending review');
+
+    expect($organization->fresh()->status)->toBe(OrganizationStatus::Active)
+        ->and(PlatformAuditLog::query()->exists())->toBeFalse();
 });
 
 it('never creates an organisation when a buyer registers', function (): void {

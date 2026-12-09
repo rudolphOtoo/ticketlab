@@ -22,10 +22,11 @@
 - [x] Pending organisations can draft events but cannot publish them.
 - [x] Admin dashboard shows a pending-review banner for the organisation's users.
 - [x] Super admin approves from the existing Organisations list; the change is written to `platform_audit_logs` (`organization.approved`) with the approver.
+- [x] Super admin rejects a pending registration with a second-click confirm; the organisation is archived (`organization.rejected`) and the audit log names the rejector.
 - [x] Buyer registration stays separate and never creates an organisation.
 - [x] SEO: default meta/OG/Twitter copy now describes general event ticketing and self-service organisation registration; register page labels fixed.
-- [x] Tests: `tests/Feature/Auth/SelfServiceRegistrationTest.php` covers the four user stories.
-- [x] Real-Chromium browser test `tests/Browser/SelfServiceRegistrationTest.php` covers register → pending → banner → approve → audit.
+- [x] Tests: `tests/Feature/Auth/SelfServiceRegistrationTest.php` covers the five user stories.
+- [x] Real-Chromium browser test `tests/Browser/SelfServiceRegistrationTest.php` covers register → pending → banner → approve or reject → audit.
 - [x] Full suite green: 829 passed, 1 skipped (2026-12-09).
 
 ---
