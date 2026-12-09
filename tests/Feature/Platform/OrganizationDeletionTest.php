@@ -11,19 +11,19 @@ use App\Models\Order;
 use App\Models\Organization;
 use App\Models\PlatformAuditLog;
 use App\Models\PlatformSetting;
-use App\Models\RetiredOrganizationSlug;
 use App\Models\SessionLedger;
 use App\Models\Subdivision;
 use App\Models\TicketType;
 use App\Models\User;
 use App\Services\Platform\OrganizationLifecycle;
 use App\Support\MediaUrl;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
 /*
  * A super admin can delete only an organisation that never took an order or a payment, after typing its web address.
- * Its zones, users, empty events and Cloudinary folder go; its web address stays reserved, and the audit entry
+ * Its zones, users, empty events and Cloudinary folder go; its web address is free again, and the audit entry
  * survives it. Anything else is refused, pointing to Suspend or Archive.
  */
 
@@ -125,8 +125,6 @@ it('refuses an organisation that took an order or a payment, pointing to Suspend
     expect($this->org->fresh())
         ->not
         ->toBeNull()
-        ->and(RetiredOrganizationSlug::query()->exists())
-        ->toBeFalse()
         ->and(PlatformAuditLog::query()->exists())
         ->toBeFalse()
         ->and(cloudinary()->destroyedFolders)
@@ -166,7 +164,9 @@ it('refuses the dedicated site\'s home organisation', function (): void {
         ->not->toBeNull();
 });
 
-it('keeps the web address reserved, so old links can never lead to another organisation', function (): void {
+it('frees the web address, so a new organisation can be onboarded with it', function (): void {
+    Notification::fake();
+
     app(OrganizationLifecycle::class)->delete($this->org, $this->superAdmin, 'Created by mistake.');
 
     Livewire::actingAs($this->superAdmin)
@@ -178,9 +178,10 @@ it('keeps the web address reserved, so old links can never lead to another organ
         ->set('adminName', 'New Admin')
         ->set('adminEmail', 'admin@assembly.test')
         ->call('save')
-        ->assertHasErrors(['slug']);
+        ->assertHasNoErrors()
+        ->assertRedirect(route('platform.organizations'));
 
-    expect(Organization::query()->where('slug', 'grace')->exists())->toBeFalse();
+    expect(Organization::query()->where('slug', 'grace')->sole()->name)->toBe('Grace Assembly');
 });
 
 it('is for super admins only', function (): void {

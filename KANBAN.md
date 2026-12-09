@@ -25,7 +25,8 @@
 - [x] Super admin rejects a pending registration with a second-click confirm; the organisation is archived (`organization.rejected`) and the audit log names the rejector.
 - [x] Buyer registration stays separate and never creates an organisation.
 - [x] SEO: default meta/OG/Twitter copy now describes general event ticketing and self-service organisation registration; register page labels fixed.
-- [x] Tests: `tests/Feature/Auth/SelfServiceRegistrationTest.php` covers the five user stories.
+- [x] A deleted organisation's web address is free again: the retired-slug list was dropped (`2026_12_09_000000_drop_retired_organization_slugs_table.php`), and both the register and onboard forms accept it.
+- [x] Tests: `tests/Feature/Auth/SelfServiceRegistrationTest.php` covers the six user stories; `tests/Feature/Platform/OrganizationDeletionTest.php` checks the onboard form takes a freed address.
 - [x] Real-Chromium browser test `tests/Browser/SelfServiceRegistrationTest.php` covers register → pending → banner → approve or reject → audit.
 - [x] Full suite green: 829 passed, 1 skipped (2026-12-09).
 

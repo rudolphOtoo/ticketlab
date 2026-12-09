@@ -9,6 +9,7 @@ use App\Livewire\Platform\Organizations;
 use App\Models\Organization;
 use App\Models\PlatformAuditLog;
 use App\Models\User;
+use App\Services\Platform\OrganizationLifecycle;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
@@ -19,7 +20,8 @@ use Livewire\Livewire;
  * 2. The admin can sign in, but sees a pending-review banner on the dashboard.
  * 3. A super admin approves the organisation; the audit trail records who approved it.
  * 4. A super admin rejects the organisation; it is archived and the audit trail records who rejected it.
- * 5. Public buyer registration never creates an organisation.
+ * 5. A new organisation can register the web address of a deleted one.
+ * 6. Public buyer registration never creates an organisation.
  */
 
 it('creates a pending organisation and admin, and sends a verification email', function (): void {
@@ -118,6 +120,28 @@ it('rejects nobody except a pending organisation', function (): void {
 
     expect($organization->fresh()->status)->toBe(OrganizationStatus::Active)
         ->and(PlatformAuditLog::query()->exists())->toBeFalse();
+});
+
+it('registers the web address of a deleted organisation', function (): void {
+    Notification::fake();
+
+    $superAdmin = User::factory()->create()->assignMembership('super_admin', null);
+    $deleted = Organization::factory()->create(['slug' => 'grace-events', 'name' => 'Grace Events']);
+
+    app(OrganizationLifecycle::class)->delete($deleted, $superAdmin, 'Created by mistake.');
+
+    Livewire::test(RegisterOrganization::class)
+        ->set('name', 'Grace Events')
+        ->set('slug', 'grace-events')
+        ->set('adminName', 'Grace Admin')
+        ->set('adminEmail', 'grace@example.test')
+        ->set('password', 'Password123!')
+        ->set('password_confirmation', 'Password123!')
+        ->call('register')
+        ->assertHasNoErrors()
+        ->assertRedirect(route('login'));
+
+    expect(Organization::query()->where('slug', 'grace-events')->sole()->status)->toBe(OrganizationStatus::Pending);
 });
 
 it('never creates an organisation when a buyer registers', function (): void {

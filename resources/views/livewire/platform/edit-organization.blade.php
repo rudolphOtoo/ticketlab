@@ -361,7 +361,7 @@
             @if ($deleteBlocker !== null)
                 <p class="text-xs text-[var(--text-secondary)]" data-delete-blocked>{{ $deleteBlocker }}</p>
             @else
-                <p class="text-xs text-[var(--text-secondary)]">It has no orders or payments. Deleting removes its {{ strtolower(\Illuminate\Support\Str::plural($zoneWord)) }}, users, events and images for good. Its web address stays reserved, so no other organisation can take it. This can't be undone.</p>
+                <p class="text-xs text-[var(--text-secondary)]">It has no orders or payments. Deleting removes its {{ strtolower(\Illuminate\Support\Str::plural($zoneWord)) }}, users, events and images for good. Its web address becomes free again, so a new organisation can take it. This can't be undone.</p>
                 <form wire:submit="deleteOrganization" class="grid gap-3 sm:grid-cols-2">
                     <div>
                         <label for="delete-reason" class="{{ $labelClass }}">Reason (required)</label>
