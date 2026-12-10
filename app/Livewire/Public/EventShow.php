@@ -205,8 +205,20 @@ class EventShow extends Component
                 'organization_id' => $order->organization_id,
                 'subdivision' => $subdivision?->name,
             ]);
-        } catch (InvalidArgumentException|PaystackCheckoutException|\Throwable $exception) {
+        } catch (InvalidArgumentException|PaystackCheckoutException $exception) {
+            // These two carry messages written for the buyer.
             $this->addError('payment', $exception->getMessage());
+
+            return;
+        } catch (\Throwable $exception) {
+            // Anything else may carry a host name, a key or a stack detail: log it, tell the buyer nothing.
+            Log::error('Checkout could not start.', [
+                'organization_id' => $this->organizationId,
+                'event_id' => $this->eventId,
+                'error' => $exception->getMessage(),
+                'exception' => $exception::class,
+            ]);
+            $this->addError('payment', 'We could not start this payment. Please try again shortly.');
 
             return;
         }
