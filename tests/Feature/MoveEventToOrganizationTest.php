@@ -9,6 +9,7 @@ use App\Models\Broadcast;
 use App\Models\Event;
 use App\Models\EventFaq;
 use App\Models\EventFormField;
+use App\Models\EventFormSection;
 use App\Models\EventSchedule;
 use App\Models\EventSpeaker;
 use App\Models\EventZone;
@@ -61,7 +62,20 @@ beforeEach(function (): void {
     EventSpeaker::factory()->create(['organization_id' => $this->summit->id, 'event_id' => $this->methodist->id]);
     EventSchedule::factory()->create(['organization_id' => $this->summit->id, 'event_id' => $this->methodist->id]);
     EventFaq::factory()->create(['organization_id' => $this->summit->id, 'event_id' => $this->methodist->id]);
-    EventFormField::factory()->create(['organization_id' => $this->summit->id, 'event_id' => $this->methodist->id]);
+    $section = EventFormSection::factory()->create([
+        'organization_id' => $this->summit->id,
+        'event_id' => $this->methodist->id,
+        'title' => 'School',
+        'applies_to_all_ticket_types' => false,
+    ]);
+    $section->ticketTypes()->sync([$tier->id]);
+    $field = EventFormField::factory()->create([
+        'organization_id' => $this->summit->id,
+        'event_id' => $this->methodist->id,
+        'event_form_section_id' => $section->id,
+        'applies_to_all_ticket_types' => false,
+    ]);
+    $field->ticketTypes()->sync([$tier->id]);
     Broadcast::query()->create([
         'organization_id' => $this->summit->id,
         'event_id' => $this->methodist->id,
@@ -148,6 +162,7 @@ function rows_owned_by(Organization $org): array
         'speakers' => EventSpeaker::class,
         'schedules' => EventSchedule::class,
         'faqs' => EventFaq::class,
+        'form_sections' => EventFormSection::class,
         'form_fields' => EventFormField::class,
         'broadcasts' => Broadcast::class,
         'audit_logs' => AuditLog::class,
@@ -212,11 +227,23 @@ test('--execute moves the event and every child row, remapping zones, and leaves
         'speakers' => 1,
         'schedules' => 1,
         'faqs' => 1,
+        'form_sections' => 1,
         'form_fields' => 1,
         'broadcasts' => 1,
         'audit_logs' => 1,
         'ledgers' => 0,
     ]);
+
+    // Questionnaire section/field ticket applicability pivots remain attached (IDs unchanged across org move).
+    $movedSection = \App\Models\EventFormSection::query()->where('event_id', $this->methodist->id)->sole();
+    $movedField = \App\Models\EventFormField::query()->where('event_id', $this->methodist->id)->sole();
+    $movedTierId = \App\Models\TicketType::query()->where('event_id', $this->methodist->id)->value('id');
+    expect($movedSection->ticketTypes()->pluck('ticket_types.id')->all())
+        ->toBe([$movedTierId])
+        ->and($movedField->ticketTypes()->pluck('ticket_types.id')->all())
+        ->toBe([$movedTierId])
+        ->and($movedField->event_form_section_id)
+        ->toBe($movedSection->id);
 
     // Zones remapped by explicit map (Accra Central → Accra) and by case-insensitive name (Kumasi → kumasi).
     expect($this->kumasiPass->fresh()->subdivision_id)

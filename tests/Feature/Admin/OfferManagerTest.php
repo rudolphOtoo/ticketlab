@@ -74,9 +74,7 @@ test('admin can delete an offer', function () {
         'is_active' => true,
     ]);
 
-    Livewire::actingAs($user)
-        ->test(OfferManager::class)
-        ->call('deleteOffer', $offer->id);
+    Livewire::actingAs($user)->test(OfferManager::class)->call('deleteOffer', $offer->id);
 
     expect(Offer::query()->whereKey($offer->id)->exists())->toBeFalse();
 });

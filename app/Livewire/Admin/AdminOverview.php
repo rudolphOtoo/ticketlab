@@ -39,9 +39,10 @@ class AdminOverview extends Component
             ];
         }
 
-        $organization = $user instanceof User && $user->organization_id !== null
-            ? Organization::query()->find($user->organization_id)
-            : null;
+        $organization =
+            $user instanceof User && $user->organization_id !== null
+                ? Organization::query()->find($user->organization_id)
+                : null;
 
         return view('livewire.admin.admin-overview', [
             'user' => $user,
