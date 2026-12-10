@@ -10,6 +10,7 @@ use Database\Factories\TicketTypeFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -86,6 +87,22 @@ class TicketType extends Model
     public function attendees(): HasMany
     {
         return $this->hasMany(Attendee::class);
+    }
+
+    /**
+     * @return BelongsToMany<EventFormField, $this>
+     */
+    public function formFields(): BelongsToMany
+    {
+        return $this->belongsToMany(EventFormField::class, 'event_form_field_ticket_type');
+    }
+
+    /**
+     * @return BelongsToMany<EventFormSection, $this>
+     */
+    public function formSections(): BelongsToMany
+    {
+        return $this->belongsToMany(EventFormSection::class, 'event_form_section_ticket_type');
     }
 
     /**

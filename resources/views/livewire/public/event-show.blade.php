@@ -642,55 +642,111 @@
                     @endif
 
                     <!-- Dynamic Questionnaire: order-scoped questions appear once; per-ticket questions repeat. -->
-                    @if ($orderFormFields->isNotEmpty() || $attendeeFormFields->isNotEmpty())
+                    @if ($formFields->isNotEmpty())
                         <div class="border-t border-[var(--border-hairline)] pt-4 space-y-4" data-questionnaire>
-                            @if ($orderFormFields->isNotEmpty())
-                                <div class="space-y-3.5" data-order-questions>
+                            <div>
+                                <h4 class="text-xs font-bold text-[var(--text-primary)]">Registration Questions</h4>
+                                <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">Only questions relevant to the selected ticket are shown.</p>
+                            </div>
+
+                            @php
+                                $unsectionedOrder = $orderFormFields->whereNull('event_form_section_id')->values();
+                                $unsectionedAttendee = $attendeeFormFields->whereNull('event_form_section_id')->values();
+                                $sectionBlocks = $formSections->map(function ($section) use ($orderFormFields, $attendeeFormFields) {
+                                    return [
+                                        'section' => $section,
+                                        'order' => $orderFormFields->where('event_form_section_id', $section->id)->values(),
+                                        'attendee' => $attendeeFormFields->where('event_form_section_id', $section->id)->values(),
+                                    ];
+                                })->filter(fn ($block) => $block['order']->isNotEmpty() || $block['attendee']->isNotEmpty())->values();
+                            @endphp
+
+                            @if ($unsectionedOrder->isNotEmpty() || $unsectionedAttendee->isNotEmpty())
+                                <section class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/20 p-4 space-y-3" data-question-section="general">
                                     <div>
-                                        <h4 class="text-xs font-bold text-[var(--text-primary)]">Additional Information</h4>
-                                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">These answers apply to the whole order.</p>
+                                        <p class="text-xs font-bold text-[var(--text-primary)]">Additional Information</p>
+                                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">General questions for this registration.</p>
                                     </div>
 
-                                    @foreach ($orderFormFields as $field)
-                                        @include('livewire.public.partials.question-field', [
-                                            'field' => $field,
-                                            'answerPath' => 'customFieldResponses.' . $field->field_key,
-                                            'idPrefix' => 'order',
-                                        ])
+                                    @foreach ($unsectionedOrder as $field)
+                                        <div x-show="isQuestionVisible({{ $field->id }})" x-cloak>
+                                            @include('livewire.public.partials.question-field', [
+                                                'field' => $field,
+                                                'answerPath' => 'customFieldResponses.' . $field->field_key,
+                                                'idPrefix' => 'order',
+                                            ])
+                                        </div>
                                     @endforeach
-                                </div>
+
+                                    @if ($unsectionedAttendee->isNotEmpty())
+                                        <div class="space-y-3 border-t border-[var(--border-hairline)] pt-3">
+                                            <p class="text-[11px] font-semibold text-[var(--text-secondary)]">Per-ticket Information</p>
+                                            @for ($ticketIndex = 0; $ticketIndex < $maxPerOrder; $ticketIndex++)
+                                                <fieldset wire:key="attendee-general-{{ $ticketIndex }}" x-show="quantity > {{ $ticketIndex }}" x-cloak class="rounded-xl border border-[var(--border-hairline)] p-3 space-y-3">
+                                                    <legend class="px-1 text-[11px] font-bold text-[var(--text-primary)]">Ticket #{{ $ticketIndex + 1 }}</legend>
+                                                    @foreach ($unsectionedAttendee as $field)
+                                                        <div x-show="isQuestionVisible({{ $field->id }})" x-cloak>
+                                                            @include('livewire.public.partials.question-field', [
+                                                                'field' => $field,
+                                                                'answerPath' => 'customFieldResponses.' . $field->field_key . '__per_attendee.' . $ticketIndex,
+                                                                'idPrefix' => 'ticket-' . $ticketIndex,
+                                                            ])
+                                                        </div>
+                                                    @endforeach
+                                                </fieldset>
+                                            @endfor
+                                        </div>
+                                    @endif
+                                </section>
                             @endif
 
-                            @if ($attendeeFormFields->isNotEmpty())
-                                <div class="space-y-3 border-t border-[var(--border-hairline)] pt-4" data-attendee-questions>
+                            @foreach ($sectionBlocks as $block)
+                                @php($section = $block['section'])
+                                <section
+                                    wire:key="section-{{ $section->id }}"
+                                    x-show="isSectionVisible({{ $section->id }})"
+                                    x-cloak
+                                    class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/20 p-4 space-y-3"
+                                    data-question-section="{{ $section->id }}"
+                                >
                                     <div>
-                                        <h4 class="text-xs font-bold text-[var(--text-primary)]">Per-ticket Information</h4>
-                                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">Each ticket needs its own answers. We show one section per pass in your order.</p>
+                                        <p class="text-xs font-bold text-[var(--text-primary)]">{{ $section->title }}</p>
+                                        @if (filled($section->description))
+                                            <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">{{ $section->description }}</p>
+                                        @endif
                                     </div>
 
-                                    @for ($ticketIndex = 0; $ticketIndex < $maxPerOrder; $ticketIndex++)
-                                        <fieldset
-                                            wire:key="attendee-questions-{{ $ticketIndex }}"
-                                            x-show="quantity > {{ $ticketIndex }}"
-                                            x-cloak
-                                            class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 p-3.5 space-y-3"
-                                        >
-                                            <legend class="px-1 text-xs font-bold text-[var(--text-primary)]">
-                                                Ticket #{{ $ticketIndex + 1 }} —
-                                                <span x-text="ticket?.name">{{ $initialTicket['name'] ?? 'Selected ticket' }}</span>
-                                            </legend>
+                                    @foreach ($block['order'] as $field)
+                                        <div x-show="isQuestionVisible({{ $field->id }})" x-cloak>
+                                            @include('livewire.public.partials.question-field', [
+                                                'field' => $field,
+                                                'answerPath' => 'customFieldResponses.' . $field->field_key,
+                                                'idPrefix' => 'order',
+                                            ])
+                                        </div>
+                                    @endforeach
 
-                                            @foreach ($attendeeFormFields as $field)
-                                                @include('livewire.public.partials.question-field', [
-                                                    'field' => $field,
-                                                    'answerPath' => 'customFieldResponses.' . $field->field_key . '__per_attendee.' . $ticketIndex,
-                                                    'idPrefix' => 'ticket-' . $ticketIndex,
-                                                ])
-                                            @endforeach
-                                        </fieldset>
-                                    @endfor
-                                </div>
-                            @endif
+                                    @if ($block['attendee']->isNotEmpty())
+                                        <div class="space-y-3 border-t border-[var(--border-hairline)] pt-3">
+                                            <p class="text-[11px] font-semibold text-[var(--text-secondary)]">Per-ticket Information</p>
+                                            @for ($ticketIndex = 0; $ticketIndex < $maxPerOrder; $ticketIndex++)
+                                                <fieldset wire:key="section-{{ $section->id }}-attendee-{{ $ticketIndex }}" x-show="quantity > {{ $ticketIndex }}" x-cloak class="rounded-xl border border-[var(--border-hairline)] p-3 space-y-3">
+                                                    <legend class="px-1 text-[11px] font-bold text-[var(--text-primary)]">Ticket #{{ $ticketIndex + 1 }}</legend>
+                                                    @foreach ($block['attendee'] as $field)
+                                                        <div x-show="isQuestionVisible({{ $field->id }})" x-cloak>
+                                                            @include('livewire.public.partials.question-field', [
+                                                                'field' => $field,
+                                                                'answerPath' => 'customFieldResponses.' . $field->field_key . '__per_attendee.' . $ticketIndex,
+                                                                'idPrefix' => 'ticket-' . $ticketIndex,
+                                                            ])
+                                                        </div>
+                                                    @endforeach
+                                                </fieldset>
+                                            @endfor
+                                        </div>
+                                    @endif
+                                </section>
+                            @endforeach
                         </div>
                     @endif
 

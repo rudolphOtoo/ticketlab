@@ -21,6 +21,7 @@ export default function ticketCheckout(config = readConfig()) {
         maxPerOrder: config.maxPerOrder,
         fee: config.fee,
         offer: config.offer ?? null,
+        questionnaire: config.questionnaire ?? { sections: [], fields: [] },
 
         ticketId: config.initial.ticketId,
         quantity: config.initial.quantity,
@@ -33,8 +34,12 @@ export default function ticketCheckout(config = readConfig()) {
         refreshed: false,
 
         init() {
-            this.$watch('ticketId', () => this.clampQuantity());
+            this.$watch('ticketId', () => {
+                this.clampQuantity();
+                this.clearHiddenQuestionAnswers();
+            });
             this.$watch('zoneId', () => this.clampQuantity());
+            this.$nextTick(() => this.clearHiddenQuestionAnswers());
         },
 
         get ticket() {
@@ -106,6 +111,69 @@ export default function ticketCheckout(config = readConfig()) {
             this.quantity = Math.max(1, this.quantity - 1);
         },
 
+        sectionApplies(sectionId) {
+            if (sectionId === null || sectionId === undefined) {
+                return true;
+            }
+
+            const section = (this.questionnaire.sections ?? []).find((item) => item.id === sectionId);
+            if (section === undefined) {
+                return true;
+            }
+
+            return section.appliesToAll || (this.ticketId !== null && (section.ticketTypeIds ?? []).includes(this.ticketId));
+        },
+
+        questionApplies(field) {
+            if (field === null || field === undefined) {
+                return true;
+            }
+
+            if (! this.sectionApplies(field.sectionId ?? null)) {
+                return false;
+            }
+
+            return field.appliesToAll || (this.ticketId !== null && (field.ticketTypeIds ?? []).includes(this.ticketId));
+        },
+
+        isSectionVisible(sectionId) {
+            if (! this.sectionApplies(sectionId)) {
+                return false;
+            }
+
+            return (this.questionnaire.fields ?? []).some((field) => (field.sectionId ?? null) === sectionId && this.questionApplies(field));
+        },
+
+        isQuestionVisible(fieldId) {
+            const field = (this.questionnaire.fields ?? []).find((item) => item.id === fieldId);
+
+            return this.questionApplies(field ?? null);
+        },
+
+        clearHiddenQuestionAnswers() {
+            const fields = this.questionnaire.fields ?? [];
+
+            if (fields.length === 0 || this.$wire === undefined) {
+                return;
+            }
+
+            for (const field of fields) {
+                if (this.questionApplies(field)) {
+                    continue;
+                }
+
+                if (field.scope === 'attendee') {
+                    for (let index = 0; index < this.maxPerOrder; index++) {
+                        this.$wire.set(`customFieldResponses.${field.key}__per_attendee.${index}`, null);
+                    }
+
+                    continue;
+                }
+
+                this.$wire.set(`customFieldResponses.${field.key}`, null);
+            }
+        },
+
         get totals() {
             const net = this.ticket === null ? 0 : this.ticket.price * this.quantity;
             const discounted = this.applyOfferDiscount(net);
@@ -170,7 +238,9 @@ export default function ticketCheckout(config = readConfig()) {
             this.fee = config.fee;
             this.offer = config.offer ?? null;
             this.maxPerOrder = config.maxPerOrder;
+            this.questionnaire = config.questionnaire ?? this.questionnaire;
             this.clampQuantity();
+            this.clearHiddenQuestionAnswers();
             this.refreshed = true;
         },
 
