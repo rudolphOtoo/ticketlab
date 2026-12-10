@@ -110,4 +110,3 @@ Route::middleware(['auth', 'subdivision.access'])
         // Zone payout accounts (Paystack subaccounts) & per-zone settlement ledger
         Route::get('payouts', ZonePayouts::class)->name('payouts');
     });
-
