@@ -12,11 +12,11 @@ use App\Models\User;
 use App\Notifications\OrganizationAdminInvitation;
 use App\Rules\OrganizationSlug;
 use App\Services\Media\CloudinaryClient;
-use App\Services\Sms\Arkesel\ArkeselClient;
-use App\Services\Sms\Arkesel\ArkeselConfig;
 use App\Services\Media\CloudinaryImage;
 use App\Services\Payment\PaystackConfig;
 use App\Services\Payment\PaystackSubaccountResolver;
+use App\Services\Sms\Arkesel\ArkeselClient;
+use App\Services\Sms\Arkesel\ArkeselConfig;
 use App\Support\MediaUrl;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
@@ -168,13 +168,12 @@ class OnboardOrganization extends Component
             }
             session()->flash(
                 'platform_status',
-                "{$organization->name} is set up. An invitation was sent by " . implode(' and ', $channels) . " to {$this->adminEmail}.",
+                "{$organization->name} is set up. An invitation was sent by "
+                . implode(' and ', $channels)
+                . " to {$this->adminEmail}.",
             );
         } else {
-            session()->flash(
-                'platform_status',
-                "{$organization->name} is set up.",
-            );
+            session()->flash('platform_status', "{$organization->name} is set up.");
         }
         $this->redirectRoute('platform.organizations', navigate: true);
     }
@@ -193,37 +192,34 @@ class OnboardOrganization extends Component
 
     private function validateOnboarding(): void
     {
-        $this->validate(
-            [
-                'name' => ['required', 'string', 'max:150'],
-                'slug' => OrganizationSlug::rules(),
-                'subdivisionLabel' => ['required', 'string', 'max:30'],
-                'contactEmail' => ['required', 'email', 'max:255'],
-                'contactPhone' => ['nullable', 'string', 'max:30', 'regex:/^\+?[0-9 ()-]{7,20}$/'],
-                'logoUrl' => ['nullable', 'url:https', 'max:2048'],
-                'brandColor' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
-                'timezone' => ['required', 'timezone:all'],
-                'zones' => ['required', 'array', 'min:1', 'max:50'],
-                'zones.*.name' => ['required', 'string', 'max:100', 'distinct:ignore_case'],
-                'zones.*.subaccount' => ['nullable', 'string', 'max:64', 'regex:/^ACCT_[a-z0-9]+$/i', 'distinct'],
-                'adminName' => ['required', 'string', 'max:255'],
-                'adminEmail' => ['required', 'email', 'max:255', Rule::unique(User::class, 'email')],
-                'adminPhone' => [
-                    Rule::requiredIf(fn (): bool => $this->sendSmsInvite),
-                    'nullable',
-                    'string',
-                    'max:30',
-                    'regex:/^\+?[0-9 ()-]{7,20}$/',
-                ],
-                'paystackSecretKey' => ['nullable', 'string', 'max:255'],
-                'paystackPublicKey' => ['nullable', 'string', 'max:255'],
+        $this->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'slug' => OrganizationSlug::rules(),
+            'subdivisionLabel' => ['required', 'string', 'max:30'],
+            'contactEmail' => ['required', 'email', 'max:255'],
+            'contactPhone' => ['nullable', 'string', 'max:30', 'regex:/^\+?[0-9 ()-]{7,20}$/'],
+            'logoUrl' => ['nullable', 'url:https', 'max:2048'],
+            'brandColor' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'timezone' => ['required', 'timezone:all'],
+            'zones' => ['required', 'array', 'min:1', 'max:50'],
+            'zones.*.name' => ['required', 'string', 'max:100', 'distinct:ignore_case'],
+            'zones.*.subaccount' => ['nullable', 'string', 'max:64', 'regex:/^ACCT_[a-z0-9]+$/i', 'distinct'],
+            'adminName' => ['required', 'string', 'max:255'],
+            'adminEmail' => ['required', 'email', 'max:255', Rule::unique(User::class, 'email')],
+            'adminPhone' => [
+                Rule::requiredIf(fn(): bool => $this->sendSmsInvite),
+                'nullable',
+                'string',
+                'max:30',
+                'regex:/^\+?[0-9 ()-]{7,20}$/',
             ],
-            [
-                'zones.required' => 'Add at least one ' . strtolower($this->subdivisionLabel) . '.',
-                'zones.*.subaccount.regex' => 'Paystack subaccount codes look like ACCT_xxxxxxxxxxxx.',
-                'slug.not_in' => 'That address is used by TicketLab itself. Choose another.',
-            ],
-        );
+            'paystackSecretKey' => ['nullable', 'string', 'max:255'],
+            'paystackPublicKey' => ['nullable', 'string', 'max:255'],
+        ], [
+            'zones.required' => 'Add at least one ' . strtolower($this->subdivisionLabel) . '.',
+            'zones.*.subaccount.regex' => 'Paystack subaccount codes look like ACCT_xxxxxxxxxxxx.',
+            'slug.not_in' => 'That address is used by TicketLab itself. Choose another.',
+        ]);
     }
 
     /**
@@ -389,7 +385,7 @@ class OnboardOrganization extends Component
         if ($temporaryPassword !== null) {
             $message .= "Login: {$this->adminEmail} / {$temporaryPassword}. Change your password on first login. ";
         } else {
-            $message .= "Set your password: " . OrganizationAdminInvitation::acceptUrl($admin) . ' ';
+            $message .= 'Set your password: ' . OrganizationAdminInvitation::acceptUrl($admin) . ' ';
         }
         $message .= "Login: {$loginUrl}";
 
