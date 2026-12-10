@@ -16,8 +16,10 @@ use App\Models\SessionLedger;
 use App\Models\TicketType;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -28,6 +30,9 @@ use Livewire\Component;
 class EventReset extends Component
 {
     use RequiresOrganizationWideAdmin;
+
+    /** Shown when the event changed underneath the reset; the only failure reason a user may see. */
+    private const string CONCURRENT_CHANGE_MESSAGE = 'Reset blocked: the event changed while you were confirming. Reload and try again.';
 
     #[Locked]
     public int $eventId;
@@ -120,7 +125,7 @@ class EventReset extends Component
                 $locked = Event::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
 
                 if ($this->pendingUnpaidCount($locked) > 0 || $this->activeReservationCount($locked) > 0) {
-                    throw new \RuntimeException('Reset blocked by a concurrent change.');
+                    throw new \RuntimeException(self::CONCURRENT_CHANGE_MESSAGE);
                 }
 
                 $tierIds = TicketType::query()->where('event_id', $locked->id)->pluck('id');
@@ -164,10 +169,7 @@ class EventReset extends Component
                 }
 
                 if ($this->resetLedger) {
-                    $deleted['ledger'] = SessionLedger::query()
-                        ->where('organization_id', $locked->organization_id)
-                        ->where('snapshot->event_id', $locked->id)
-                        ->delete();
+                    $deleted['ledger'] = $this->eventLedgerQuery($locked)->delete();
                 }
 
                 $user = Auth::user();
@@ -191,7 +193,19 @@ class EventReset extends Component
 
             $this->flashMessage = 'Reset complete.';
         } catch (\Throwable $exception) {
-            $this->flashError = 'Reset failed: ' . $exception->getMessage();
+            // Never show the database or driver message to a user: it can name hosts, tables and columns.
+            Log::error('Event reset failed; nothing was deleted.', [
+                'organization_id' => $event->organization_id,
+                'event_id' => $event->id,
+                'selected' => $selected,
+                'error' => $exception->getMessage(),
+                'exception' => $exception::class,
+            ]);
+
+            $this->flashError =
+                $exception instanceof \RuntimeException && $exception->getMessage() === self::CONCURRENT_CHANGE_MESSAGE
+                    ? self::CONCURRENT_CHANGE_MESSAGE
+                    : 'Reset failed and nothing was deleted. The error was logged; please try again or contact support.';
         }
     }
 
@@ -228,6 +242,23 @@ class EventReset extends Component
                 ))->orWhereIn('reservation_id', Reservation::query()->select('id')->whereIn('ticket_type_id', $tiers));
             })
             ->count();
+    }
+
+    /**
+     * The session closeouts that belong to this event. On PostgreSQL the snapshot's event_id is text, so it must be
+     * cast before comparing it to an integer; comparing directly fails with "operator does not exist: text = integer".
+     *
+     * @return Builder<SessionLedger>
+     */
+    private function eventLedgerQuery(Event $event): Builder
+    {
+        $query = SessionLedger::query()->where('organization_id', $event->organization_id);
+
+        return (
+            $query->getConnection()->getDriverName() === 'pgsql'
+                ? $query->whereRaw("(snapshot->>'event_id')::int = ?", [$event->id])
+                : $query->where('snapshot->event_id', $event->id)
+        );
     }
 
     private function activeReservationCount(Event $event): int
