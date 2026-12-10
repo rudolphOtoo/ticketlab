@@ -154,7 +154,9 @@ class OfferManager extends Component
             'starts_at' => $this->startsAt,
             'ends_at' => $this->endsAt,
             'min_order_value_pesewas' => $this->minOrderValuePesewas,
-            'applicable_ticket_type_ids' => $this->applicableTicketTypeIds === [] ? null : array_values($this->applicableTicketTypeIds),
+            'applicable_ticket_type_ids' => $this->applicableTicketTypeIds === []
+                ? null
+                : array_values($this->applicableTicketTypeIds),
             'makes_free' => $makesFree,
             'is_active' => $this->isActive,
             'created_by' => auth()->id(),
@@ -180,10 +182,7 @@ class OfferManager extends Component
 
     public function render(): View
     {
-        $offers = Offer::query()
-            ->where('organization_id', $this->organizationId)
-            ->orderByDesc('id')
-            ->get();
+        $offers = Offer::query()->where('organization_id', $this->organizationId)->orderByDesc('id')->get();
 
         $events = Event::query()->where('organization_id', $this->organizationId)->orderBy('title')->get();
 
@@ -193,7 +192,7 @@ class OfferManager extends Component
         }
 
         $redemptions = OfferRedemption::query()
-            ->whereHas('offer', fn ($q) => $q->where('organization_id', $this->organizationId))
+            ->whereHas('offer', fn($q) => $q->where('organization_id', $this->organizationId))
             ->with('offer')
             ->orderByDesc('id')
             ->limit(20)

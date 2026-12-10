@@ -69,14 +69,18 @@ class PaymentMatcher
 
             // Money must be conserved: paystack fee + main share + zone share == paid amount.
             if (is_numeric($paystack) && is_numeric($integration) && is_numeric($subaccount)) {
-                if ((int) $paystack + (int) $integration + (int) $subaccount !== (int) ($payment['amount'] ?? 0)) {
+                if (((int) $paystack + (int) $integration + (int) $subaccount) !== (int) ($payment['amount'] ?? 0)) {
                     throw new OrderFulfillmentException('The payment split does not conserve money.');
                 }
             }
 
             // In Design B the main account keeps the full transaction charge (platform fee).
             $transactionCharge = $order->metadata['paystack']['transaction_charge_pesewas'] ?? null;
-            if (is_numeric($integration) && is_numeric($transactionCharge) && (int) $integration !== (int) $transactionCharge) {
+            if (
+                is_numeric($integration)
+                && is_numeric($transactionCharge)
+                && (int) $integration !== (int) $transactionCharge
+            ) {
                 throw new OrderFulfillmentException('The platform share does not match the transaction charge.');
             }
         }

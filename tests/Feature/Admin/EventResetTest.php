@@ -22,8 +22,16 @@ beforeEach(function () {
     $this->event = Event::factory()->create(['organization_id' => $this->org->id, 'title' => 'Reset Me']);
     $this->tier = TicketType::factory()->create(['event_id' => $this->event->id]);
 
-    $this->admin = User::factory()->create(['organization_id' => $this->org->id, 'role' => 'admin', 'subdivision_id' => null]);
-    $this->zoneAdmin = User::factory()->create(['organization_id' => $this->org->id, 'role' => 'admin', 'subdivision_id' => $this->zone->id]);
+    $this->admin = User::factory()->create([
+        'organization_id' => $this->org->id,
+        'role' => 'admin',
+        'subdivision_id' => null,
+    ]);
+    $this->zoneAdmin = User::factory()->create([
+        'organization_id' => $this->org->id,
+        'role' => 'admin',
+        'subdivision_id' => $this->zone->id,
+    ]);
 
     $this->actingAs($this->admin);
 });
@@ -41,7 +49,11 @@ test('reset blocked by unpaid pending order', function () {
     Order::factory()->create(['organization_id' => $this->org->id, 'payment_status' => 'pending']);
     // attach attendee to event tier
     $order = Order::query()->latest('id')->first();
-    Attendee::factory()->create(['organization_id' => $this->org->id, 'order_id' => $order->id, 'ticket_type_id' => $this->tier->id]);
+    Attendee::factory()->create([
+        'organization_id' => $this->org->id,
+        'order_id' => $order->id,
+        'ticket_type_id' => $this->tier->id,
+    ]);
 
     Livewire::test(EventReset::class, ['event' => $this->event->id])
         ->set('resetAttendees', true)
@@ -67,7 +79,12 @@ test('reset requires export checkbox and typed title', function () {
 
 test('reset deletes selected items and keeps event and ticket types', function () {
     $order = Order::factory()->paid()->create(['organization_id' => $this->org->id]);
-    $attendee = Attendee::factory()->create(['organization_id' => $this->org->id, 'order_id' => $order->id, 'ticket_type_id' => $this->tier->id, 'checked_in_at' => now()]);
+    $attendee = Attendee::factory()->create([
+        'organization_id' => $this->org->id,
+        'order_id' => $order->id,
+        'ticket_type_id' => $this->tier->id,
+        'checked_in_at' => now(),
+    ]);
 
     SessionLedger::query()->create([
         'organization_id' => $this->org->id,
@@ -79,7 +96,12 @@ test('reset deletes selected items and keeps event and ticket types', function (
         'snapshot' => ['event_id' => $this->event->id],
     ]);
 
-    $reservation = Reservation::factory()->create(['organization_id' => $this->org->id, 'ticket_type_id' => $this->tier->id, 'status' => 'expired', 'expires_at' => now()->subMinute()]);
+    $reservation = Reservation::factory()->create([
+        'organization_id' => $this->org->id,
+        'ticket_type_id' => $this->tier->id,
+        'status' => 'expired',
+        'expires_at' => now()->subMinute(),
+    ]);
 
     Livewire::test(EventReset::class, ['event' => $this->event->id])
         ->set('resetOrders', true)

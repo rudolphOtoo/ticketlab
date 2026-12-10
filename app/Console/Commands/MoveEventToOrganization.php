@@ -10,6 +10,7 @@ use App\Models\Broadcast;
 use App\Models\Event;
 use App\Models\EventFaq;
 use App\Models\EventFormField;
+use App\Models\EventFormSection;
 use App\Models\EventSchedule;
 use App\Models\EventSpeaker;
 use App\Models\EventZone;
@@ -56,6 +57,7 @@ class MoveEventToOrganization extends Command
         'event_speakers' => EventSpeaker::class,
         'event_schedules' => EventSchedule::class,
         'event_faqs' => EventFaq::class,
+        'event_form_sections' => EventFormSection::class,
         'event_form_fields' => EventFormField::class,
         'broadcasts' => Broadcast::class,
         'audit_logs' => AuditLog::class,
@@ -224,6 +226,7 @@ class MoveEventToOrganization extends Command
             'event_speakers' => $byEvent(EventSpeaker::class),
             'event_schedules' => $byEvent(EventSchedule::class),
             'event_faqs' => $byEvent(EventFaq::class),
+            'event_form_sections' => $byEvent(EventFormSection::class),
             'event_form_fields' => $byEvent(EventFormField::class),
             'broadcasts' => $byEvent(Broadcast::class),
             'audit_logs' => self::ids(

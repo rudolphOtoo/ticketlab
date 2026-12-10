@@ -105,11 +105,33 @@ test('json backup export generates complete schema footprint of the tenant', fun
         'status' => 'published',
     ]);
 
-    TicketType::factory()->create([
+    $ticket = TicketType::factory()->create([
         'event_id' => $event->id,
         'name' => 'Standard Pass',
         'price' => 50.00,
     ]);
+
+    $section = \App\Models\EventFormSection::factory()->for($event)->create([
+        'title' => 'Personal Information',
+        'applies_to_all_ticket_types' => false,
+        'sort_order' => 2,
+        'is_active' => true,
+    ]);
+    $section->ticketTypes()->sync([$ticket->id]);
+
+    $field = EventFormField::factory()->for($event)->create([
+        'event_form_section_id' => $section->id,
+        'label' => 'School Name',
+        'field_key' => 'school_name',
+        'input_type' => 'text',
+        'scope' => 'attendee',
+        'is_required' => true,
+        'applies_to_all_ticket_types' => false,
+        'placeholder' => 'Enter school',
+        'sort_order' => 3,
+        'is_active' => true,
+    ]);
+    $field->ticketTypes()->sync([$ticket->id]);
 
     $component = Livewire::actingAs($user)->test(DataExportCentral::class);
 
@@ -128,6 +150,27 @@ test('json backup export generates complete schema footprint of the tenant', fun
     expect($data['organization']['name'])->toBe('Grace Assembly');
     expect($data['events'][0]['title'])->toBe('Annual Convocation');
     expect($data['events'][0]['ticket_types'][0]['name'])->toBe('Standard Pass');
+
+    expect($data['events'][0]['form_sections'][0])->toMatchArray([
+        'title' => 'Personal Information',
+        'applies_to_all_ticket_types' => false,
+        'ticket_type_ids' => [$ticket->id],
+        'is_active' => true,
+        'sort_order' => 2,
+    ]);
+
+    expect($data['events'][0]['form_fields'][0])->toMatchArray([
+        'label' => 'School Name',
+        'field_key' => 'school_name',
+        'scope' => 'attendee',
+        'section' => 'Personal Information',
+        'applies_to_all_ticket_types' => false,
+        'ticket_type_ids' => [$ticket->id],
+        'options' => null,
+        'placeholder' => 'Enter school',
+        'is_active' => true,
+        'sort_order' => 3,
+    ]);
 });
 
 test('data export fails closed with 403 when user has no organization context', function () {
