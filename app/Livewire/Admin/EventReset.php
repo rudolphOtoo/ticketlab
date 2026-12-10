@@ -86,7 +86,13 @@ class EventReset extends Component
             return;
         }
 
-        if (!$this->resetOrders && !$this->resetAttendees && !$this->resetCheckins && !$this->resetLedger && !$this->resetReservations) {
+        if (
+            !$this->resetOrders
+            && !$this->resetAttendees
+            && !$this->resetCheckins
+            && !$this->resetLedger
+            && !$this->resetReservations
+        ) {
             $this->flashError = 'Select at least one item to reset.';
 
             return;
@@ -133,10 +139,13 @@ class EventReset extends Component
 
                 if ($this->resetOrders) {
                     $orderIds = Order::query()
-                        ->where(function ($query) use ($tierIds): void {
-                            $query
-                                ->whereHas('attendees', static fn($passes) => $passes->whereIn('ticket_type_id', $tierIds))
-                                ->orWhereIn('reservation_id', Reservation::query()->select('id')->whereIn('ticket_type_id', $tierIds));
+                        ->where(static function ($query) use ($tierIds): void {
+                            $query->whereHas('attendees', static fn($passes) => $passes->whereIn(
+                                'ticket_type_id',
+                                $tierIds,
+                            ))->orWhereIn('reservation_id', Reservation::query()
+                                ->select('id')
+                                ->whereIn('ticket_type_id', $tierIds));
                         })
                         ->pluck('id');
 
@@ -212,10 +221,11 @@ class EventReset extends Component
         return Order::query()
             ->where('organization_id', $event->organization_id)
             ->whereIn('payment_status', [OrderStatus::Pending->value, OrderStatus::RequiresReview->value])
-            ->where(function ($query) use ($tiers): void {
-                $query
-                    ->whereHas('attendees', static fn($passes) => $passes->whereIn('ticket_type_id', $tiers))
-                    ->orWhereIn('reservation_id', Reservation::query()->select('id')->whereIn('ticket_type_id', $tiers));
+            ->where(static function ($query) use ($tiers): void {
+                $query->whereHas('attendees', static fn($passes) => $passes->whereIn(
+                    'ticket_type_id',
+                    $tiers,
+                ))->orWhereIn('reservation_id', Reservation::query()->select('id')->whereIn('ticket_type_id', $tiers));
             })
             ->count();
     }

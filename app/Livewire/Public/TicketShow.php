@@ -122,7 +122,7 @@ class TicketShow extends Component
                 $eventZone = $zonesBySubdivision->get($zoneId);
                 if ($eventZone !== null && filled($eventZone->whatsapp_group_link)) {
                     $whatsappLinks[] = [
-                        'name' => $attendee->subdivision?->name ?? ($order->subdivision?->name ?? 'your zone'),
+                        'name' => $attendee->subdivision->name ?? $order->subdivision->name ?? 'your zone',
                         'url' => $eventZone->whatsapp_group_link,
                     ];
                 }
@@ -131,7 +131,7 @@ class TicketShow extends Component
                 $eventZone = $zonesBySubdivision->get($order->subdivision_id);
                 if ($eventZone !== null && filled($eventZone->whatsapp_group_link)) {
                     $whatsappLinks[] = [
-                        'name' => $order->subdivision?->name ?? 'your zone',
+                        'name' => $order->subdivision->name ?? 'your zone',
                         'url' => $eventZone->whatsapp_group_link,
                     ];
                 }
