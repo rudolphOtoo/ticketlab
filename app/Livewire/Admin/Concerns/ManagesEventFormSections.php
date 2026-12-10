@@ -11,6 +11,12 @@ use Illuminate\Validation\Rule;
 
 trait ManagesEventFormSections
 {
+    public ?int $organizationId = null;
+
+    public ?int $selectedEventId = null;
+
+    public ?string $flashMessage = null;
+
     public bool $isSectionModalOpen = false;
 
     public ?int $editingSectionId = null;

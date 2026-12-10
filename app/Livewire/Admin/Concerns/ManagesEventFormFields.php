@@ -17,6 +17,8 @@ trait ManagesEventFormFields
 {
     public ?int $organizationId = null;
 
+    public ?int $selectedEventId = null;
+
     public ?string $flashMessage = null;
 
     public bool $isFieldModalOpen = false;
