@@ -17,7 +17,9 @@ This guide details how to deploy **TicketLab** to Vercel (serverless) connected 
 
 ## 2. Vercel Project Environment Variables
 
-In your Vercel Project Dashboard (**Settings -> Environment Variables**), set the following variables:
+In your Vercel Project Dashboard (**Settings -> Environment Variables**), set the following variables.
+
+Production sets `APP_URL=https://cpc.ghamsu.org`. Change it and redeploy when the public domain changes: emails and asset links use it. Do not change `SMS_*` or `MAIL_FROM_*` for a URL-only change.
 
 | Variable | Recommended Value | Notes |
 |---|---|---|
@@ -25,7 +27,7 @@ In your Vercel Project Dashboard (**Settings -> Environment Variables**), set th
 | `APP_ENV` | `staging` | Or `production` |
 | `APP_KEY` | *(Generate via `php artisan key:generate --show`)* | 32-char base64 key |
 | `APP_DEBUG` | `false` | Never `true` on a public URL: debug pages expose environment values |
-| `APP_URL` | `https://<your-vercel-app>.vercel.app` | Your Vercel domain |
+| `APP_URL` | `https://cpc.ghamsu.org` | Production uses this domain. For a staging app, use its own domain. Emails build their links from this value |
 | `LOG_CHANNEL` | `stderr` | **Critical**: Vercel has read-only filesystem; outputs to Vercel log stream |
 | `LOG_LEVEL` | `info` | |
 | `DB_CONNECTION` | `pgsql` | Enables PostgreSQL driver |
