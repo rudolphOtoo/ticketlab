@@ -486,6 +486,7 @@ class EditOrganization extends Component
             OrganizationStatus::Active => $lifecycle->reactivate($organization, $actor, $reason),
             OrganizationStatus::Suspended => $lifecycle->suspend($organization, $actor, $reason),
             OrganizationStatus::Archived => $lifecycle->archive($organization, $actor, $reason),
+            default => null,
         };
 
         $this->statusReason = '';
@@ -496,6 +497,7 @@ class EditOrganization extends Component
                 . 'stopped and its users are signed out. Nothing was deleted.',
             OrganizationStatus::Archived => "{$organization->name} is archived: like suspended, and hidden from the "
                 . 'organisation list. Nothing was deleted.',
+            default => "{$organization->name} status updated.",
         };
     }
 
