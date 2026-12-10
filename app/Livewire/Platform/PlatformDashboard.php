@@ -12,10 +12,10 @@ use App\Models\Event;
 use App\Models\Order;
 use App\Models\Organization;
 use App\Models\PlatformAuditLog;
-use App\Services\PaystackFeeCalculator;
 use App\Models\SchedulerRun;
 use App\Services\Mail\MailQuota;
 use App\Services\Mail\TicketEmailer;
+use App\Services\PaystackFeeCalculator;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -277,7 +277,7 @@ class PlatformDashboard extends Component
         $this->platformFeeAccumulator = (float) Order::query()
             ->where('payment_status', OrderStatus::Paid->value)
             ->get(['metadata'])
-            ->sum(static fn (Order $order): float => (float) ($order->metadata['platform_fee'] ?? 0));
+            ->sum(static fn(Order $order): float => (float) ($order->metadata['platform_fee'] ?? 0));
 
         // Fetch tenants with aggregated event counts
         $tenantQuery = Organization::query()
