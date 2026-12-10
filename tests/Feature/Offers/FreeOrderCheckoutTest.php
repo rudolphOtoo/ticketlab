@@ -71,8 +71,13 @@ test('a 100% offer produces a free order and issues tickets without paystack', f
 
     $order = \App\Models\Order::query()->latest('id')->first();
 
-    expect($order)->not->toBeNull()
-        ->and($order->payment_status)->toBe(OrderStatus::Paid)
-        ->and((float) $order->gross_amount)->toBe(0.0)
-        ->and($order->offer_id)->toBe($this->offer->id);
+    expect($order)
+        ->not
+        ->toBeNull()
+        ->and($order->payment_status)
+        ->toBe(OrderStatus::Paid)
+        ->and((float) $order->gross_amount)
+        ->toBe(0.0)
+        ->and($order->offer_id)
+        ->toBe($this->offer->id);
 });

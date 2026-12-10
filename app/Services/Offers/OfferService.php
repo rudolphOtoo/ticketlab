@@ -18,8 +18,12 @@ class OfferService
      *
      * @return array{offer: Offer|null, error: string|null}
      */
-    public function resolve(string $code, Organization $organization, ?Event $event = null, ?string $customerEmail = null): array
-    {
+    public function resolve(
+        string $code,
+        Organization $organization,
+        ?Event $event = null,
+        ?string $customerEmail = null,
+    ): array {
         $code = strtoupper(trim($code));
 
         if ($code === '') {
@@ -70,7 +74,10 @@ class OfferService
             }
         }
 
-        if ($offer->min_order_value_pesewas !== null && (int) round($netAmount * 100) < $offer->min_order_value_pesewas) {
+        if (
+            $offer->min_order_value_pesewas !== null
+            && (int) round($netAmount * 100) < $offer->min_order_value_pesewas
+        ) {
             return 'Your order does not meet the minimum value for this offer.';
         }
 
