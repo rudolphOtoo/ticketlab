@@ -6,6 +6,7 @@ namespace App\Livewire\Admin;
 
 use App\Livewire\Admin\Concerns\ManagesEventFaqs;
 use App\Livewire\Admin\Concerns\ManagesEventFormFields;
+use App\Livewire\Admin\Concerns\ManagesEventFormSections;
 use App\Livewire\Admin\Concerns\ManagesEventSchedules;
 use App\Livewire\Admin\Concerns\ManagesEventSpeakers;
 use App\Livewire\Admin\Concerns\RequiresOrganizationWideAdmin;
@@ -27,6 +28,7 @@ class EventCustomizer extends Component
     use RequiresOrganizationWideAdmin;
     use ManagesEventFaqs;
     use ManagesEventFormFields;
+    use ManagesEventFormSections;
     use ManagesEventSchedules;
     use ManagesEventSpeakers;
 
@@ -198,12 +200,16 @@ class EventCustomizer extends Component
         $speakers = Collection::empty();
         $schedules = Collection::empty();
         $formFields = Collection::empty();
+        $formSections = Collection::empty();
+        $ticketTypes = Collection::empty();
         $faqs = Collection::empty();
 
         if ($currentEvent !== null) {
             $speakers = $currentEvent->speakers()->get();
             $schedules = $currentEvent->schedules()->get();
-            $formFields = $currentEvent->formFields()->get();
+            $formFields = $currentEvent->formFields()->with(['section', 'ticketTypes'])->get();
+            $formSections = $currentEvent->formSections()->with('ticketTypes')->get();
+            $ticketTypes = $currentEvent->ticketTypes()->orderBy('price')->get();
             $faqs = $currentEvent->faqs()->get();
         }
 
@@ -213,6 +219,8 @@ class EventCustomizer extends Component
             'speakers' => $speakers,
             'schedules' => $schedules,
             'formFields' => $formFields,
+            'formSections' => $formSections,
+            'ticketTypes' => $ticketTypes,
             'faqs' => $faqs,
             'isDedicatedMode' => \App\Models\PlatformSetting::isDedicatedMode(),
         ]);

@@ -570,19 +570,65 @@
         <!-- Tab 4: Dynamic Questionnaire Builder -->
         @if ($activeTab === 'form_fields')
             <div class="space-y-4">
-                <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center justify-between gap-3 flex-wrap">
                     <div>
                         <h3 class="text-sm font-bold text-[var(--text-primary)]">Custom Registration Questionnaire</h3>
-                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">Ask structured questions during checkout. Answers are stored per attendee and exported as dedicated columns.</p>
+                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">Build Google-Forms-style sections. Show general questions to everyone, or specific sections only for selected ticket tiers.</p>
                     </div>
 
-                    <button
-                        type="button"
-                        wire:click="openCreateFieldModal"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold hover:opacity-95 transition shadow-xs press-scale cursor-pointer"
-                    >
-                        + Add Question
-                    </button>
+                    <div class="flex items-center gap-2">
+                        <button
+                            type="button"
+                            wire:click="openCreateSectionModal"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition shadow-xs press-scale cursor-pointer"
+                        >
+                            + Add Section
+                        </button>
+                        <button
+                            type="button"
+                            wire:click="openCreateFieldModal"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold hover:opacity-95 transition shadow-xs press-scale cursor-pointer"
+                        >
+                            + Add Question
+                        </button>
+                    </div>
+                </div>
+
+                <div class="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-xs space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <div>
+                            <p class="text-xs font-bold text-[var(--text-primary)]">Sections</p>
+                            <p class="text-[11px] text-[var(--text-secondary)]">Group questions like Personal Information or School Information.</p>
+                        </div>
+                    </div>
+                    @if ($formSections->isEmpty())
+                        <p class="text-[11px] text-[var(--text-secondary)]">No sections yet. Questions without a section still show as general questions.</p>
+                    @else
+                        <div class="space-y-2">
+                            @foreach ($formSections as $section)
+                                <div wire:key="section-admin-{{ $section->id }}" class="flex items-start justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/30 p-3">
+                                    <div class="min-w-0">
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <p class="text-xs font-bold text-[var(--text-primary)]">{{ $section->title }}</p>
+                                            <span class="rounded-full px-2 py-0.5 text-[9px] font-semibold {{ $section->is_active ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-zinc-500/10 text-zinc-600 dark:text-zinc-300' }}">{{ $section->is_active ? 'Active' : 'Hidden' }}</span>
+                                            <span class="rounded-full px-2 py-0.5 text-[9px] font-semibold bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-secondary)]">
+                                                {{ $section->applies_to_all_ticket_types ? 'All tickets' : ($section->ticketTypes->pluck('name')->implode(', ') ?: 'Specific tickets') }}
+                                            </span>
+                                        </div>
+                                        @if (filled($section->description))
+                                            <p class="mt-0.5 text-[11px] text-[var(--text-secondary)]">{{ $section->description }}</p>
+                                        @endif
+                                    </div>
+                                    <div class="flex items-center gap-1 shrink-0">
+                                        <button type="button" wire:click="moveSectionUp({{ $section->id }})" class="px-1.5 py-0.5 rounded border border-[var(--border-hairline)] text-[10px] cursor-pointer">↑</button>
+                                        <button type="button" wire:click="moveSectionDown({{ $section->id }})" class="px-1.5 py-0.5 rounded border border-[var(--border-hairline)] text-[10px] cursor-pointer">↓</button>
+                                        <button type="button" wire:click="editSection({{ $section->id }})" class="px-2 py-1 rounded border border-[var(--border-hairline)] text-[10px] font-semibold cursor-pointer">Edit</button>
+                                        <button type="button" wire:click="deleteSection({{ $section->id }})" wire:confirm="Delete this section? Questions inside it will remain but become unsectioned." class="px-2 py-1 rounded border border-[var(--border-hairline)] text-[10px] font-semibold text-rose-600 cursor-pointer">Delete</button>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
                 </div>
 
                 @if ($formFields->isEmpty())
@@ -596,7 +642,7 @@
                                 <tr>
                                     <th class="px-3.5 py-2.5 w-20">Order</th>
                                     <th class="px-3.5 py-2.5">Question</th>
-                                    <th class="px-3.5 py-2.5">Field Key</th>
+                                    <th class="px-3.5 py-2.5">Section / Applies to</th>
                                     <th class="px-3.5 py-2.5">Type</th>
                                     <th class="px-3.5 py-2.5">Ask</th>
                                     <th class="px-3.5 py-2.5">Required</th>
@@ -619,7 +665,12 @@
                                                 <p class="mt-0.5 text-[10px] text-[var(--text-tertiary)] truncate max-w-xs">{{ implode(', ', array_slice($f->options, 0, 4)) }}@if(count($f->options) > 4)…@endif</p>
                                             @endif
                                         </td>
-                                        <td class="px-3.5 py-2 font-mono text-[var(--text-secondary)]">{{ $f->field_key }}</td>
+                                        <td class="px-3.5 py-2">
+                                            <p class="font-medium text-[var(--text-primary)]">{{ $f->section?->title ?? 'General (no section)' }}</p>
+                                            <p class="mt-0.5 text-[10px] text-[var(--text-tertiary)]">
+                                                {{ $f->applies_to_all_ticket_types ? 'All ticket types' : ($f->ticketTypes->pluck('name')->implode(', ') ?: 'Specific tickets') }}
+                                            </p>
+                                        </td>
                                         <td class="px-3.5 py-2">
                                             <span class="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-hairline)] font-medium text-[9px]">
                                                 {{ strtoupper($f->input_type) }}
@@ -847,7 +898,17 @@
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div class="sm:col-span-2">
+                        <div>
+                            <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Section</label>
+                            <select wire:model="field_section_id" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] [color-scheme:light] dark:[color-scheme:dark]">
+                                <option value="">General (no section)</option>
+                                @foreach ($formSections as $section)
+                                    <option value="{{ $section->id }}">{{ $section->title }}</option>
+                                @endforeach
+                            </select>
+                            @error('field_section_id') <p class="text-xs text-rose-500 mt-0.5">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
                             <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Ask *</label>
                             <select wire:model="field_scope" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] [color-scheme:light] dark:[color-scheme:dark]">
                                 <option value="order">Once per order</option>
@@ -855,6 +916,27 @@
                             </select>
                             <p class="mt-0.5 text-[10px] text-[var(--text-tertiary)]">Per-ticket questions repeat for every pass in the order.</p>
                             @error('field_scope') <p class="text-xs text-rose-500 mt-0.5">{{ $message }}</p> @enderror
+                        </div>
+                        <div class="sm:col-span-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/30 p-3 space-y-2">
+                            <label class="flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] cursor-pointer">
+                                <input type="checkbox" wire:model.live="field_applies_to_all_ticket_types" class="size-4 rounded-md text-[var(--color-primary)]" />
+                                <span>Applies to all ticket types</span>
+                            </label>
+                            @if (! $field_applies_to_all_ticket_types)
+                                <div class="space-y-1.5">
+                                    <p class="text-[10px] text-[var(--text-secondary)]">Show this question only for selected ticket types.</p>
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                        @foreach ($ticketTypes as $ticketType)
+                                            <label class="flex items-center gap-2 text-[11px] text-[var(--text-primary)] cursor-pointer">
+                                                <input type="checkbox" wire:model="field_ticket_type_ids" value="{{ $ticketType->id }}" class="size-4 rounded-md text-[var(--color-primary)]" />
+                                                <span>{{ $ticketType->name }}</span>
+                                            </label>
+                                        @endforeach
+                                    </div>
+                                    @error('field_ticket_type_ids') <p class="text-xs text-rose-500">{{ $message }}</p> @enderror
+                                    @error('field_ticket_type_ids.*') <p class="text-xs text-rose-500">{{ $message }}</p> @enderror
+                                </div>
+                            @endif
                         </div>
                         <div>
                             <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Input Type *</label>
@@ -939,6 +1021,61 @@
                     <div class="flex justify-end gap-2 pt-3 border-t border-[var(--border-hairline)]">
                         <button type="button" wire:click="$set('isFieldModalOpen', false)" class="px-3.5 py-1.5 rounded-xl border border-[var(--border-hairline)] text-xs text-[var(--text-secondary)]">Cancel</button>
                         <button type="submit" class="px-4 py-1.5 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold">Save Question</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    @endif
+
+    <!-- Section Modal -->
+    @if ($isSectionModalOpen)
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-xs" @keydown.window.escape="$wire.set('isSectionModalOpen', false)">
+            <div class="w-full max-w-lg rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl p-6 space-y-4 animate-physical-modal">
+                <div>
+                    <h3 class="text-sm font-bold text-[var(--text-primary)]">{{ $editingSectionId ? 'Edit Section' : 'Add Section' }}</h3>
+                    <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">Sections group checkout questions, like Google Forms sections.</p>
+                </div>
+                <form wire:submit="saveSection" class="space-y-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Section title *</label>
+                        <input type="text" wire:model="section_title" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)]" placeholder="e.g. School Information" />
+                        @error('section_title') <p class="text-xs text-rose-500 mt-0.5">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Description</label>
+                        <textarea wire:model="section_description" rows="2" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)]" placeholder="Optional helper text for buyers"></textarea>
+                        @error('section_description') <p class="text-xs text-rose-500 mt-0.5">{{ $message }}</p> @enderror
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Display order</label>
+                            <input type="number" min="0" wire:model="section_sort_order" class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)]" />
+                        </div>
+                        <label class="flex items-center gap-2 pt-6 text-xs font-medium text-[var(--text-primary)] cursor-pointer">
+                            <input type="checkbox" wire:model="section_is_active" class="size-4 rounded-md text-[var(--color-primary)]" />
+                            <span>Section active</span>
+                        </label>
+                    </div>
+                    <div class="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/30 p-3 space-y-2">
+                        <label class="flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] cursor-pointer">
+                            <input type="checkbox" wire:model.live="section_applies_to_all_ticket_types" class="size-4 rounded-md text-[var(--color-primary)]" />
+                            <span>Applies to all ticket types</span>
+                        </label>
+                        @if (! $section_applies_to_all_ticket_types)
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                @foreach ($ticketTypes as $ticketType)
+                                    <label class="flex items-center gap-2 text-[11px] text-[var(--text-primary)] cursor-pointer">
+                                        <input type="checkbox" wire:model="section_ticket_type_ids" value="{{ $ticketType->id }}" class="size-4 rounded-md text-[var(--color-primary)]" />
+                                        <span>{{ $ticketType->name }}</span>
+                                    </label>
+                                @endforeach
+                            </div>
+                            @error('section_ticket_type_ids') <p class="text-xs text-rose-500">{{ $message }}</p> @enderror
+                        @endif
+                    </div>
+                    <div class="flex justify-end gap-2 pt-3 border-t border-[var(--border-hairline)]">
+                        <button type="button" wire:click="$set('isSectionModalOpen', false)" class="px-3.5 py-1.5 rounded-xl border border-[var(--border-hairline)] text-xs text-[var(--text-secondary)]">Cancel</button>
+                        <button type="submit" class="px-4 py-1.5 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold">Save Section</button>
                     </div>
                 </form>
             </div>
