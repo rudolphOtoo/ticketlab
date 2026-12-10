@@ -6,6 +6,8 @@ namespace App\Livewire\Admin\Concerns;
 
 use App\Models\Event;
 use App\Models\EventFormField;
+use App\Models\EventFormSection;
+use App\Models\TicketType;
 use App\Services\Registration\QuestionKeyRenamer;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -29,6 +31,13 @@ trait ManagesEventFormFields
 
     public string $field_scope = 'order';
 
+    public ?int $field_section_id = null;
+
+    public bool $field_applies_to_all_ticket_types = true;
+
+    /** @var list<int> */
+    public array $field_ticket_type_ids = [];
+
     public string $field_placeholder = '';
 
     public string $field_options_raw = '';
@@ -50,6 +59,9 @@ trait ManagesEventFormFields
         $this->field_key = '';
         $this->field_input_type = 'text';
         $this->field_scope = 'order';
+        $this->field_section_id = null;
+        $this->field_applies_to_all_ticket_types = true;
+        $this->field_ticket_type_ids = [];
         $this->field_placeholder = '';
         $this->field_options_raw = '';
         $this->field_options = [];
@@ -102,6 +114,13 @@ trait ManagesEventFormFields
             'field_key' => $field->field_key,
             'field_input_type' => $field->input_type,
             'field_scope' => $field->scope,
+            'field_section_id' => $field->event_form_section_id,
+            'field_applies_to_all_ticket_types' => $field->applies_to_all_ticket_types,
+            'field_ticket_type_ids' => $field
+                ->ticketTypes()
+                ->pluck('ticket_types.id')
+                ->map(static fn($id): int => (int) $id)
+                ->all(),
             'field_placeholder' => $field->placeholder ?? '',
             'field_options_raw' => '',
             'field_options' => $field->normalizedOptions(),
@@ -149,6 +168,7 @@ trait ManagesEventFormFields
             $this->field_key = trim($this->field_key);
         }
 
+        $this->normalizeFieldApplicability();
         $this->validate($this->fieldRules());
 
         $event = $this->getCurrentEvent();
@@ -167,6 +187,22 @@ trait ManagesEventFormFields
         $this->editingFieldId = null;
     }
 
+    private function normalizeFieldApplicability(): void
+    {
+        /** @var list<int> $ids */
+        $ids = array_values(array_unique(array_filter(
+            array_map(static fn(mixed $id): int => (int) $id, $this->field_ticket_type_ids),
+            static fn(int $id): bool => $id > 0,
+        )));
+        $this->field_ticket_type_ids = $ids;
+        if ($this->field_applies_to_all_ticket_types) {
+            $this->field_ticket_type_ids = [];
+        }
+        if ($this->field_section_id !== null && $this->field_section_id <= 0) {
+            $this->field_section_id = null;
+        }
+    }
+
     /**
      * Create or update the questionnaire field behind the modal and return the confirmation to flash.
      *
@@ -175,6 +211,7 @@ trait ManagesEventFormFields
     private function persistField(Event $event, ?array $options): ?string
     {
         $attributes = [
+            'event_form_section_id' => $this->field_section_id,
             'field_key' => $this->field_key,
             'label' => trim($this->field_label),
             'input_type' => $this->field_input_type,
@@ -183,17 +220,25 @@ trait ManagesEventFormFields
             'options' => $options,
             'is_required' => $this->field_is_required,
             'sort_order' => max(0, $this->field_sort_order),
+            'applies_to_all_ticket_types' => $this->field_applies_to_all_ticket_types,
         ];
 
         if ($this->editingFieldId === null) {
-            EventFormField::create([
-                'organization_id' => $this->organizationId,
-                'event_id' => $event->id,
-                ...$attributes,
-                'is_active' => true,
-            ]);
+            $field = DB::transaction(function () use ($event, $attributes): EventFormField {
+                $field = EventFormField::create([
+                    'organization_id' => $this->organizationId,
+                    'event_id' => $event->id,
+                    ...$attributes,
+                    'is_active' => true,
+                ]);
+                $field
+                    ->ticketTypes()
+                    ->sync($this->field_applies_to_all_ticket_types ? [] : $this->field_ticket_type_ids);
 
-            return "Custom field '{$attributes['label']}' added to checkout form.";
+                return $field;
+            });
+
+            return "Custom field '{$field->label}' added to checkout form.";
         }
 
         $field = $this->findScopedField($this->editingFieldId);
@@ -207,6 +252,7 @@ trait ManagesEventFormFields
         // A renamed key is a new storage key, so the answers already recorded have to move with it.
         $moved = DB::transaction(function () use ($field, $attributes, $event, $previousKey): int {
             $field->update($attributes);
+            $field->ticketTypes()->sync($this->field_applies_to_all_ticket_types ? [] : $this->field_ticket_type_ids);
 
             return $previousKey === $field->field_key
                 ? 0
@@ -310,6 +356,20 @@ trait ManagesEventFormFields
             'field_key' => ['required', 'string', 'max:60', 'regex:/^[a-zA-Z0-9_\\-]+$/'],
             'field_input_type' => ['required', 'string', Rule::in(EventFormField::INPUT_TYPES)],
             'field_scope' => ['required', 'string', Rule::in(EventFormField::SCOPES)],
+            'field_section_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('event_form_sections', 'id')->where(fn($q) => $q->where(
+                    'event_id',
+                    $this->selectedEventId,
+                )->where('organization_id', $this->organizationId)),
+            ],
+            'field_applies_to_all_ticket_types' => ['boolean'],
+            'field_ticket_type_ids' => [$this->field_applies_to_all_ticket_types ? 'nullable' : 'required', 'array'],
+            'field_ticket_type_ids.*' => [
+                'integer',
+                Rule::exists('ticket_types', 'id')->where(fn($q) => $q->where('event_id', $this->selectedEventId)),
+            ],
             'field_placeholder' => ['nullable', 'string', 'max:120'],
             'field_options_raw' => ['nullable', 'string', 'max:1000'],
             'field_is_required' => ['boolean'],
