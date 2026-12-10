@@ -100,3 +100,29 @@ test('reset deletes selected items and keeps event and ticket types', function (
     expect(Event::query()->whereKey($this->event->id)->exists())->toBeTrue();
     expect(AuditLog::query()->where('action', 'event.reset')->count())->toBe(1);
 });
+
+test('reset only deletes ledger rows of this event', function () {
+    $otherEvent = Event::factory()->create(['organization_id' => $this->org->id, 'title' => 'Other']);
+
+    foreach ([$this->event, $otherEvent] as $ledgerEvent) {
+        SessionLedger::query()->create([
+            'organization_id' => $this->org->id,
+            'session_name' => 'S-' . $ledgerEvent->id,
+            'opened_at' => now(),
+            'total_online_momo' => 0,
+            'total_cash' => 0,
+            'total_attendees' => 0,
+            'snapshot' => ['event_id' => $ledgerEvent->id],
+        ]);
+    }
+
+    Livewire::test(EventReset::class, ['event' => $this->event->id])
+        ->set('resetLedger', true)
+        ->set('exportConfirmed', true)
+        ->set('typedTitle', $this->event->title)
+        ->call('resetEvent')
+        ->assertSet('flashMessage', 'Reset complete.');
+
+    expect(SessionLedger::query()->count())->toBe(1);
+    expect(SessionLedger::query()->first()->session_name)->toBe('S-' . $otherEvent->id);
+});
