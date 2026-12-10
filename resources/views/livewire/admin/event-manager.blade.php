@@ -121,6 +121,7 @@
                             @else
                                 <button type="button" wire:click="confirmCancel({{ $event->id }})" class="cursor-pointer rounded-lg px-2.5 py-1 text-rose-600 hover:bg-rose-500/10 transition">Cancel event</button>
                             @endif
+                            <a href="{{ route('admin.events.reset', ['event' => $event->id]) }}" wire:navigate class="rounded-lg px-2.5 py-1 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] transition">Reset history</a>
                             <button type="button" wire:click="confirmDelete({{ $event->id }})" class="ml-auto cursor-pointer rounded-lg px-2.5 py-1 text-rose-600 hover:bg-rose-500/10 transition">Delete</button>
                         </div>
                     </div>
