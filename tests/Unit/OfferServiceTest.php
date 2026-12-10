@@ -7,16 +7,17 @@ it('computes percent discount', function () {
     $service = app(OfferService::class);
     $offer = new Offer(['type' => 'percent', 'value' => 10, 'is_active' => true]);
 
-    expect($service->discountedNet(100.0, $offer))->toBe(90.0)
-        ->and($service->discountAmount(100.0, $offer))->toBe(10.0);
+    expect($service->discountedNet(100.0, $offer))
+        ->toBe(90.0)
+        ->and($service->discountAmount(100.0, $offer))
+        ->toBe(10.0);
 });
 
 it('computes fixed discount', function () {
     $service = app(OfferService::class);
     $offer = new Offer(['type' => 'fixed', 'value' => 5, 'is_active' => true]);
 
-    expect($service->discountedNet(100.0, $offer))->toBe(95.0)
-        ->and($service->discountAmount(100.0, $offer))->toBe(5.0);
+    expect($service->discountedNet(100.0, $offer))->toBe(95.0)->and($service->discountAmount(100.0, $offer))->toBe(5.0);
 });
 
 it('clamps discount to zero net', function () {

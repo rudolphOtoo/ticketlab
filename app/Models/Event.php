@@ -158,6 +158,14 @@ class Event extends Model
     }
 
     /**
+     * @return HasMany<EventFormSection, $this>
+     */
+    public function formSections(): HasMany
+    {
+        return $this->hasMany(EventFormSection::class)->orderBy('sort_order');
+    }
+
+    /**
      * Per-zone venue and schedule for this event.
      *
      * @return HasMany<EventZone, $this>

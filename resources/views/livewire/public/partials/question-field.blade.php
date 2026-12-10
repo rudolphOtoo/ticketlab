@@ -12,7 +12,7 @@
     };
 @endphp
 
-<div wire:key="{{ $fieldId }}">
+<div wire:key="{{ $fieldId }}" data-question-id="{{ $field->id }}" data-question-key="{{ $field->field_key }}">
     @if (!($field->field_type === 'checkbox' && $options === []))
         <label for="{{ $fieldId }}" class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
             {{ $field->label }}

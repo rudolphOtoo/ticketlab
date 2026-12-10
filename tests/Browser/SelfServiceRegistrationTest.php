@@ -17,11 +17,7 @@ use App\Models\User;
 
 function sign_in(object $page, string $email, string $password): object
 {
-    return $page
-        ->type('#email', $email)
-        ->type('#password', $password)
-        ->click('[data-test=login-button]')
-        ->wait(2);
+    return $page->type('#email', $email)->type('#password', $password)->click('[data-test=login-button]')->wait(2);
 }
 
 test('a seller registers an organisation and it starts pending', function (): void {
@@ -39,8 +35,10 @@ test('a seller registers an organisation and it starts pending', function (): vo
 
     $organization = Organization::query()->where('slug', 'browser-events')->sole();
 
-    expect($organization->status)->toBe(OrganizationStatus::Pending)
-        ->and($organization->name)->toBe('Browser Events')
+    expect($organization->status)
+        ->toBe(OrganizationStatus::Pending)
+        ->and($organization->name)
+        ->toBe('Browser Events')
         ->and(User::query()->where('email', 'browser-admin@example.test')->sole()->organization_id)
         ->toBe($organization->id);
 });
@@ -50,25 +48,27 @@ test('a pending admin signs in and sees the pending-review banner', function ():
         'status' => OrganizationStatus::Pending,
         'name' => 'Browser Pending Org',
     ]);
-    User::factory()->create([
-        'email' => 'pending-admin@example.test',
-        'password' => 'Password123!',
-        'email_verified_at' => now(),
-    ])->assignMembership('admin', $organization->id);
+    User::factory()
+        ->create([
+            'email' => 'pending-admin@example.test',
+            'password' => 'Password123!',
+            'email_verified_at' => now(),
+        ])
+        ->assignMembership('admin', $organization->id);
 
     $page = sign_in(visit('/login'), 'pending-admin@example.test', 'Password123!');
 
-    $page
-        ->assertSee('pending review')
-        ->assertSee('Browser Pending Org');
+    $page->assertSee('pending review')->assertSee('Browser Pending Org');
 });
 
 test('a super admin approves the organisation and the audit log names them', function (): void {
-    $superAdmin = User::factory()->create([
-        'email' => 'super@ticketlab.test',
-        'password' => 'Password123!',
-        'email_verified_at' => now(),
-    ])->assignMembership('super_admin', null);
+    $superAdmin = User::factory()
+        ->create([
+            'email' => 'super@ticketlab.test',
+            'password' => 'Password123!',
+            'email_verified_at' => now(),
+        ])
+        ->assignMembership('super_admin', null);
     $organization = Organization::factory()->create([
         'status' => OrganizationStatus::Pending,
         'slug' => 'browser-approve',
@@ -82,16 +82,17 @@ test('a super admin approves the organisation and the audit log names them', fun
     expect($organization->fresh()->status)->toBe(OrganizationStatus::Active);
 
     $log = PlatformAuditLog::query()->where('organization_id', $organization->id)->sole();
-    expect($log->action)->toBe('organization.approved')
-        ->and($log->user_id)->toBe($superAdmin->id);
+    expect($log->action)->toBe('organization.approved')->and($log->user_id)->toBe($superAdmin->id);
 });
 
 test('a super admin rejects the organisation and the audit log names them', function (): void {
-    $superAdmin = User::factory()->create([
-        'email' => 'rejector@ticketlab.test',
-        'password' => 'Password123!',
-        'email_verified_at' => now(),
-    ])->assignMembership('super_admin', null);
+    $superAdmin = User::factory()
+        ->create([
+            'email' => 'rejector@ticketlab.test',
+            'password' => 'Password123!',
+            'email_verified_at' => now(),
+        ])
+        ->assignMembership('super_admin', null);
     $organization = Organization::factory()->create([
         'status' => OrganizationStatus::Pending,
         'slug' => 'browser-reject',
@@ -110,6 +111,5 @@ test('a super admin rejects the organisation and the audit log names them', func
     expect($organization->fresh()->status)->toBe(OrganizationStatus::Archived);
 
     $log = PlatformAuditLog::query()->where('organization_id', $organization->id)->sole();
-    expect($log->action)->toBe('organization.rejected')
-        ->and($log->user_id)->toBe($superAdmin->id);
+    expect($log->action)->toBe('organization.rejected')->and($log->user_id)->toBe($superAdmin->id);
 });

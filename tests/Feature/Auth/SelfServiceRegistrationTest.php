@@ -40,23 +40,23 @@ it('creates a pending organisation and admin, and sends a verification email', f
     $organization = Organization::query()->where('slug', 'grace-events')->sole();
     $admin = User::query()->where('email', 'grace@example.test')->sole();
 
-    expect($organization->status)->toBe(OrganizationStatus::Pending)
-        ->and($admin->organization_id)->toBe($organization->id)
-        ->and($admin->role)->toBe('admin')
-        ->and($admin->hasVerifiedEmail())->toBeFalse();
+    expect($organization->status)
+        ->toBe(OrganizationStatus::Pending)
+        ->and($admin->organization_id)
+        ->toBe($organization->id)
+        ->and($admin->role)
+        ->toBe('admin')
+        ->and($admin->hasVerifiedEmail())
+        ->toBeFalse();
 
     Notification::assertSentTo($admin, VerifyEmail::class);
 });
 
 it('shows the pending-review banner to a pending organisation admin', function (): void {
     $organization = Organization::factory()->create(['status' => OrganizationStatus::Pending]);
-    $admin = User::factory()->create(['email_verified_at' => now()])
-        ->assignMembership('admin', $organization->id);
+    $admin = User::factory()->create(['email_verified_at' => now()])->assignMembership('admin', $organization->id);
 
-    Livewire::actingAs($admin)
-        ->test(AdminOverview::class)
-        ->assertSee('pending review')
-        ->assertSee($organization->name);
+    Livewire::actingAs($admin)->test(AdminOverview::class)->assertSee('pending review')->assertSee($organization->name);
 });
 
 it('lets a super admin approve and records who approved in the audit log', function (): void {
@@ -76,10 +76,14 @@ it('lets a super admin approve and records who approved in the audit log', funct
 
     $log = PlatformAuditLog::query()->sole();
 
-    expect($log->action)->toBe('organization.approved')
-        ->and($log->user_id)->toBe($superAdmin->id)
-        ->and($log->organization_id)->toBe($organization->id)
-        ->and($log->details)->toBe(['from' => 'pending', 'to' => 'active']);
+    expect($log->action)
+        ->toBe('organization.approved')
+        ->and($log->user_id)
+        ->toBe($superAdmin->id)
+        ->and($log->organization_id)
+        ->toBe($organization->id)
+        ->and($log->details)
+        ->toBe(['from' => 'pending', 'to' => 'active']);
 });
 
 it('lets a super admin reject and records who rejected in the audit log', function (): void {
@@ -98,11 +102,16 @@ it('lets a super admin reject and records who rejected in the audit log', functi
 
     $log = PlatformAuditLog::query()->sole();
 
-    expect($log->action)->toBe('organization.rejected')
-        ->and($log->user_id)->toBe($superAdmin->id)
-        ->and($log->organization_id)->toBe($organization->id)
-        ->and($log->details)->toBe(['from' => 'pending', 'to' => 'archived'])
-        ->and($page->get('rejectingId'))->toBeNull();
+    expect($log->action)
+        ->toBe('organization.rejected')
+        ->and($log->user_id)
+        ->toBe($superAdmin->id)
+        ->and($log->organization_id)
+        ->toBe($organization->id)
+        ->and($log->details)
+        ->toBe(['from' => 'pending', 'to' => 'archived'])
+        ->and($page->get('rejectingId'))
+        ->toBeNull();
 });
 
 it('rejects nobody except a pending organisation', function (): void {
@@ -118,8 +127,10 @@ it('rejects nobody except a pending organisation', function (): void {
         ->call('reject', $organization->id)
         ->assertSee('not pending review');
 
-    expect($organization->fresh()->status)->toBe(OrganizationStatus::Active)
-        ->and(PlatformAuditLog::query()->exists())->toBeFalse();
+    expect($organization->fresh()->status)
+        ->toBe(OrganizationStatus::Active)
+        ->and(PlatformAuditLog::query()->exists())
+        ->toBeFalse();
 });
 
 it('registers the web address of a deleted organisation', function (): void {

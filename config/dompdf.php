@@ -5,9 +5,7 @@ return [
     'orientation' => 'portrait',
     'defines' => null,
     'options' => [
-        'temp_dir' => is_writable(sys_get_temp_dir())
-            ? sys_get_temp_dir()
-            : storage_path('framework/cache'),
+        'temp_dir' => is_writable(sys_get_temp_dir()) ? sys_get_temp_dir() : storage_path('framework/cache'),
         'chroot' => realpath(base_path()),
         'allowed_protocols' => [
             'data://' => ['rules' => []],

@@ -139,7 +139,15 @@ class DataExportCentral extends Component
             static function () use ($orgId, $org): void {
                 $events = Event::query()
                     ->where('organization_id', $orgId)
-                    ->with(['ticketTypes', 'speakers', 'schedules', 'faqs', 'formFields'])
+                    ->with([
+                        'ticketTypes',
+                        'speakers',
+                        'schedules',
+                        'faqs',
+                        'formSections.ticketTypes',
+                        'formFields.ticketTypes',
+                        'formFields.section',
+                    ])
                     ->get();
 
                 $payload = [
@@ -187,11 +195,27 @@ class DataExportCentral extends Component
                             'question' => $f->question,
                             'answer' => $f->answer,
                         ])->toArray(),
+                        'form_sections' => $ev->formSections->map(static fn($section) => [
+                            'title' => $section->title,
+                            'description' => $section->description,
+                            'sort_order' => $section->sort_order,
+                            'is_active' => $section->is_active,
+                            'applies_to_all_ticket_types' => $section->applies_to_all_ticket_types,
+                            'ticket_type_ids' => $section->ticketTypes->pluck('id')->values()->all(),
+                        ])->toArray(),
                         'form_fields' => $ev->formFields->map(static fn($ff) => [
                             'label' => $ff->label,
                             'field_key' => $ff->field_key,
                             'input_type' => $ff->input_type,
+                            'scope' => $ff->scope,
+                            'section' => $ff->section?->title,
+                            'applies_to_all_ticket_types' => $ff->applies_to_all_ticket_types,
+                            'ticket_type_ids' => $ff->ticketTypes->pluck('id')->values()->all(),
+                            'placeholder' => $ff->placeholder,
+                            'options' => $ff->options,
                             'is_required' => $ff->is_required,
+                            'is_active' => $ff->is_active,
+                            'sort_order' => $ff->sort_order,
                         ])->toArray(),
                     ])->toArray(),
                 ];

@@ -11,11 +11,11 @@ use App\Models\Organization;
 use App\Models\Reservation;
 use App\Models\Subdivision;
 use App\Models\TicketType;
+use App\Services\Offers\OfferService;
 use App\Services\Payment\OrderFulfillmentService;
 use App\Services\Payment\PaystackCheckout;
 use App\Services\Payment\PaystackCheckoutException;
 use App\Services\Payment\PaystackGateway;
-use App\Services\Offers\OfferService;
 use App\Services\Payment\PaystackSubaccountResolver;
 use App\Services\Payment\PendingOrderService;
 use App\Services\PaystackFeeCalculator;
@@ -115,7 +115,13 @@ class EventShow extends Component
         OrganizationAvailability::ensure($organization);
 
         $event = Event::query()
-            ->with('ticketTypes')
+            ->with([
+                'ticketTypes',
+                'formSections' => static fn($query) => $query->with('ticketTypes')->orderBy('sort_order'),
+                'formFields' => static fn($query) => $query->with(['section.ticketTypes', 'ticketTypes'])->orderBy(
+                    'sort_order',
+                ),
+            ])
             ->where('organization_id', $organization->id)
             ->where('slug', $event_slug)
             ->where(Event::publiclyVisible(...))
@@ -144,7 +150,13 @@ class EventShow extends Component
         $event = $this->eventOnSale();
         $organization = $event->organization;
         // Only the questions the buyer was shown: a switched-off required field must never block checkout.
-        $formFields = $event->formFields->where('is_active', true)->values();
+        $ticketType = $this->checkoutTicketType($event, (int) ($this->ticketTypeId ?? 0));
+        $formFields = $event
+            ->formFields
+            ->where('is_active', true)
+            ->filter(static fn(EventFormField $field): bool => $field->appliesToTicketType($ticketType->id))
+            ->values();
+        $this->pruneNonApplicableAnswers($event->formFields, $formFields);
 
         $validated = $this->validate(...$this->checkoutRules($formFields, $organization));
 
@@ -155,7 +167,6 @@ class EventShow extends Component
         }
 
         $quantity = (int) $validated['quantity'];
-        $ticketType = $this->checkoutTicketType($event, (int) $validated['ticketTypeId']);
         $subdivision = $this->checkoutSubdivision($organization, $validated['subdivisionId'] ?? null);
 
         if ($this->pageWasOutOfDate($ticketType, $quantity, $organization)) {
@@ -180,11 +191,7 @@ class EventShow extends Component
             // A fully discounted (free) order never touches Paystack: issue tickets directly.
             if ($order->gross_pesewas <= 0) {
                 if ($this->appliedOffer() !== null) {
-                    $this->offerService()->redeem(
-                        $this->appliedOffer(),
-                        $order,
-                        $order->customer_email,
-                    );
+                    $this->offerService()->redeem($this->appliedOffer(), $order, $order->customer_email);
                 }
 
                 app(OrderFulfillmentService::class)->fulfill($order, [
@@ -282,11 +289,14 @@ class EventShow extends Component
         }
 
         $offer = $result['offer'];
+        if ($offer === null) {
+            $this->addError('offerCode', 'This code is not valid for this event.');
+
+            return;
+        }
 
         // Enforce applicable ticket type and minimum order value.
-        $ticketType = $this->ticketTypeId !== null
-            ? $event->ticketTypes->firstWhere('id', $this->ticketTypeId)
-            : null;
+        $ticketType = $this->ticketTypeId !== null ? $event->ticketTypes->firstWhere('id', $this->ticketTypeId) : null;
 
         if ($ticketType !== null) {
             $net = (float) $ticketType->price * max(1, $this->quantity);
@@ -301,7 +311,7 @@ class EventShow extends Component
 
             $discounted = $this->offerService()->discountedNet($net, $offer, $ticketTypeIds);
 
-            if ($discounted >= $net - 0.0001) {
+            if ($discounted >= ($net - 0.0001)) {
                 $this->addError('offerCode', 'This offer does not reduce your order total.');
 
                 return;
@@ -373,12 +383,14 @@ class EventShow extends Component
             : 'Day 1');
 
         $formFields = $event->formFields;
-        $orderFormFields = $formFields
+        $activeFormFields = $formFields->where('is_active', true)->values();
+        $orderFormFields = $activeFormFields
             ->filter(static fn(EventFormField $field): bool => $field->isPerOrder())
             ->values();
-        $attendeeFormFields = $formFields
+        $attendeeFormFields = $activeFormFields
             ->filter(static fn(EventFormField $field): bool => $field->isPerAttendee())
             ->values();
+        $formSections = $event->formSections->where('is_active', true)->sortBy('sort_order')->values();
         $customization = is_array($event->customization) ? $event->customization : [];
         $viewingSpeaker = $this->viewingSpeakerId !== null
             ? $speakers->firstWhere('id', $this->viewingSpeakerId)
@@ -402,7 +414,8 @@ class EventShow extends Component
             'schedules' => $schedules,
             'scheduleDays' => $scheduleDays,
             'faqs' => $faqs,
-            'formFields' => $formFields,
+            'formFields' => $activeFormFields,
+            'formSections' => $formSections,
             'orderFormFields' => $orderFormFields,
             'attendeeFormFields' => $attendeeFormFields,
             'maxPerOrder' => self::MAX_PER_ORDER,
@@ -437,6 +450,29 @@ class EventShow extends Component
     ): array {
         $zoneIds = array_values($zones->map(static fn(Subdivision $zone): int => $zone->id)->all());
         $seats = app(ZoneCapacity::class)->sellableGrid($ticketTypes, $zoneIds);
+
+        $activeFormFields = $event->formFields->where('is_active', true)->values();
+        $activeSections = $event->formSections->where('is_active', true)->sortBy('sort_order')->values();
+        $sectionTicketTypeIds = static fn(\App\Models\EventFormSection $section): array => (
+            $section->relationLoaded('ticketTypes')
+                ? $section
+                    ->ticketTypes
+                    ->pluck('id')
+                    ->map(static fn($id): int => (int) $id)
+                    ->values()
+                    ->all()
+                : []
+        );
+        $fieldTicketTypeIds = static fn(EventFormField $field): array => (
+            $field->relationLoaded('ticketTypes')
+                ? $field
+                    ->ticketTypes
+                    ->pluck('id')
+                    ->map(static fn($id): int => (int) $id)
+                    ->values()
+                    ->all()
+                : []
+        );
 
         return [
             'tiers' => array_values(
@@ -477,6 +513,27 @@ class EventShow extends Component
                 'platformFee' => PaystackFeeCalculator::toPesewas($this->platformFee($organization)),
             ],
             'offer' => $this->offerConfig($organization),
+            'questionnaire' => [
+                'sections' => array_values(
+                    $activeSections->map(static fn(\App\Models\EventFormSection $section): array => [
+                        'id' => $section->id,
+                        'title' => $section->title,
+                        'description' => $section->description,
+                        'appliesToAll' => $section->applies_to_all_ticket_types,
+                        'ticketTypeIds' => $sectionTicketTypeIds($section),
+                    ])->all(),
+                ),
+                'fields' => array_values(
+                    $activeFormFields->map(static fn(EventFormField $field): array => [
+                        'id' => $field->id,
+                        'key' => $field->field_key,
+                        'sectionId' => $field->event_form_section_id,
+                        'scope' => $field->scope,
+                        'appliesToAll' => $field->applies_to_all_ticket_types,
+                        'ticketTypeIds' => $fieldTicketTypeIds($field),
+                    ])->all(),
+                ),
+            ],
             'initial' => [
                 'ticketId' => $this->ticketTypeId,
                 'quantity' => $this->quantity,
@@ -516,17 +573,10 @@ class EventShow extends Component
         $discountedNet = $netAmount;
 
         if ($offer !== null) {
-            $discountedNet = $this->offerService()->discountedNet(
-                $netAmount,
-                $offer,
-                [$ticketType->id],
-            );
+            $discountedNet = $this->offerService()->discountedNet($netAmount, $offer, [$ticketType->id]);
         }
 
-        $expected = PaystackFeeCalculator::grossPesewas(
-            $discountedNet,
-            $this->platformFee($organization),
-        );
+        $expected = PaystackFeeCalculator::grossPesewas($discountedNet, $this->platformFee($organization));
 
         if ($this->clientTotalPesewas === $expected) {
             return false;
@@ -554,7 +604,13 @@ class EventShow extends Component
 
         $event = $this->event();
         // The tiers loaded at the start of this request may predate the change that caused the refusal.
-        $event->load('ticketTypes');
+        $event->load([
+            'ticketTypes',
+            'formSections' => static fn($query) => $query->with('ticketTypes')->orderBy('sort_order'),
+            'formFields' => static fn($query) => $query->with(['section.ticketTypes', 'ticketTypes'])->orderBy(
+                'sort_order',
+            ),
+        ]);
         $organization = $event->organization;
 
         $this->dispatch('checkout-refreshed', config: $this->clientCheckout(
@@ -678,6 +734,42 @@ class EventShow extends Component
     }
 
     /**
+     * Drop answers for fields not applicable to the selected ticket/section so hidden stale values are not stored.
+     *
+     * @param Collection<int, EventFormField> $allFields
+     * @param Collection<int, EventFormField> $applicableFields
+     */
+    private function pruneNonApplicableAnswers(Collection $allFields, Collection $applicableFields): void
+    {
+        $applicableKeys = $applicableFields->pluck('field_key')->all();
+        foreach (['customFieldResponses', 'formResponses'] as $bag) {
+            $responses = $this->{$bag};
+            if ($responses === []) {
+                continue;
+            }
+
+            foreach ($allFields as $field) {
+                if (in_array($field->field_key, $applicableKeys, true)) {
+                    continue;
+                }
+
+                if ($field->isPerAttendee()) {
+                    foreach (array_keys($responses) as $key) {
+                        if (str_starts_with((string) $key, $field->field_key . '__per_attendee.')) {
+                            unset($responses[$key]);
+                        }
+                    }
+                    unset($responses[$field->field_key . '__per_attendee']);
+                } else {
+                    unset($responses[$field->field_key]);
+                }
+            }
+
+            $this->{$bag} = $responses;
+        }
+    }
+
+    /**
      * Buyer details plus the organiser's questionnaire, as arguments for validate().
      *
      * @param Collection<int, EventFormField> $formFields
@@ -739,11 +831,7 @@ class EventShow extends Component
         $discountAmount = 0.0;
 
         if ($offer !== null) {
-            $discountedNet = $this->offerService()->discountedNet(
-                $netAmount,
-                $offer,
-                [$ticketType->id],
-            );
+            $discountedNet = $this->offerService()->discountedNet($netAmount, $offer, [$ticketType->id]);
             $discountAmount = max(0.0, $netAmount - $discountedNet);
         }
 

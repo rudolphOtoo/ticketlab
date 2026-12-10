@@ -99,7 +99,10 @@ class RegisterOrganization extends Component
         event(new Registered($admin));
 
         // Do not log in until the email is verified.
-        session()->flash('status', 'Check your email to verify your address. Your organisation is pending review by the TicketLab team before it can sell tickets.');
+        session()->flash(
+            'status',
+            'Check your email to verify your address. Your organisation is pending review by the TicketLab team before it can sell tickets.',
+        );
 
         $this->redirect(route('login'), navigate: true);
     }
