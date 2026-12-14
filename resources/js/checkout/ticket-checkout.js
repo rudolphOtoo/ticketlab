@@ -48,6 +48,7 @@ export default function ticketCheckout(config = readConfig()) {
             this.$watch('quantity', () => {
                 this.syncSteps();
             });
+            this.$watch('zoneId', () => this.clampQuantity());
             this.$nextTick(() => {
                 this.clearHiddenQuestionAnswers();
                 this.syncSteps();
@@ -153,10 +154,6 @@ export default function ticketCheckout(config = readConfig()) {
                 return false;
             }
 
-            return (this.questionnaire.fields ?? []).some((field) => (field.sectionId ?? null) === sectionId && this.questionApplies(field));
-        },
-
-        sectionHasVisibleFields(sectionId) {
             return (this.questionnaire.fields ?? []).some((field) => (field.sectionId ?? null) === sectionId && this.questionApplies(field));
         },
 
