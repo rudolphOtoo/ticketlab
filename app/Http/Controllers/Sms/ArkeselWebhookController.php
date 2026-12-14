@@ -32,14 +32,19 @@ class ArkeselWebhookController extends Controller
         return $this->process($request, $organization);
     }
 
+    private function headerString(Request $request, string $name): string
+    {
+        return (string) ($request->headers->get($name) ?? '');
+    }
+
     private function process(Request $request, ?Organization $organization = null): JsonResponse
     {
         $secret = $organization !== null
             ? $organization->effectiveSmsWebhookSecret()
             : trim((string) config('sms.arkesel.webhook_secret', ''));
-        $timestamp = (string) $request->header('X-Arkesel-Webhook-Timestamp', '');
-        $signatureHeader = (string) $request->header('X-Arkesel-Webhook-Signature', '');
-        $webhookId = (string) $request->header('X-Arkesel-Webhook-Id', '');
+        $timestamp = $this->headerString($request, 'X-Arkesel-Webhook-Timestamp');
+        $signatureHeader = $this->headerString($request, 'X-Arkesel-Webhook-Signature');
+        $webhookId = $this->headerString($request, 'X-Arkesel-Webhook-Id');
 
         if ($secret === '') {
             if ($signatureHeader !== '' || !app()->environment('local', 'testing')) {

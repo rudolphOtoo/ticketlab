@@ -31,7 +31,7 @@ class PaystackFeeCalculator
         // Superadmin can change this live via the platform dashboard (stored as a fraction).
         try {
             $raw = PlatformSetting::get('paystack_fee_percentage', null);
-            if (is_numeric($raw) && $raw !== '' && $raw !== null) {
+            if (is_numeric($raw)) {
                 $configured = (float) $raw;
             }
         } catch (\Throwable $e) {
@@ -47,7 +47,7 @@ class PaystackFeeCalculator
         }
 
         if ($configured === null) {
-            $configured = env('PAYSTACK_FEE_PERCENTAGE', self::RATE);
+            $configured = self::RATE;
         }
 
         $configured = (float) $configured;

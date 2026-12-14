@@ -190,8 +190,9 @@ class EventShow extends Component
 
             // A fully discounted (free) order never touches Paystack: issue tickets directly.
             if ($order->gross_pesewas <= 0) {
-                if ($this->appliedOffer() !== null) {
-                    $this->offerService()->redeem($this->appliedOffer(), $order, $order->customer_email);
+                $offer = $this->appliedOffer();
+                if ($offer !== null) {
+                    $this->offerService()->redeem($offer, $order, $order->customer_email);
                 }
 
                 app(OrderFulfillmentService::class)->fulfill($order, [
@@ -1172,7 +1173,7 @@ class EventShow extends Component
     }
 
     /**
-     * @return array{code: string, type: string, value: float, applicableTicketTypeIds: mixed, minOrderValuePesewas: int|null}|null
+     * @return array{code: string, type: string, value: float, applicableTicketTypeIds: list<int>|null, minOrderValuePesewas: int|null}|null
      */
     private function offerConfig(Organization $organization): ?array
     {
@@ -1186,12 +1187,16 @@ class EventShow extends Component
             return null;
         }
 
+        $applicableIds = $offer->applicableTicketTypeIdList();
+
         return [
-            'code' => $offer->code,
-            'type' => $offer->type,
+            'code' => (string) $offer->code,
+            'type' => (string) $offer->type,
             'value' => (float) $offer->value,
-            'applicableTicketTypeIds' => $offer->applicable_ticket_type_ids,
-            'minOrderValuePesewas' => $offer->min_order_value_pesewas,
+            'applicableTicketTypeIds' => $applicableIds === [] ? null : $applicableIds,
+            'minOrderValuePesewas' => $offer->min_order_value_pesewas !== null
+                ? (int) $offer->min_order_value_pesewas
+                : null,
         ];
     }
 

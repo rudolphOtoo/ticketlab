@@ -63,11 +63,15 @@ class OfferService
 
     /**
      * Returns a human-readable reason when the offer does not apply to this order, or null when it applies.
+     *
+     * @param list<int> $ticketTypeIds
      */
     public function inapplicableReason(Offer $offer, float $netAmount, array $ticketTypeIds = []): ?string
     {
-        if ($offer->applicable_ticket_type_ids !== null && $ticketTypeIds !== []) {
-            $applicable = array_intersect($ticketTypeIds, $offer->applicable_ticket_type_ids);
+        $applicableIds = $offer->applicableTicketTypeIdList();
+
+        if ($applicableIds !== [] && $ticketTypeIds !== []) {
+            $applicable = array_intersect($ticketTypeIds, $applicableIds);
 
             if ($applicable === []) {
                 return 'This offer does not apply to the selected ticket.';
@@ -86,6 +90,8 @@ class OfferService
 
     /**
      * Compute the discounted net amount (in currency units) for an order.
+     *
+     * @param list<int> $ticketTypeIds
      */
     public function discountedNet(float $netAmount, Offer $offer, array $ticketTypeIds = []): float
     {
@@ -105,6 +111,9 @@ class OfferService
         return max(0.0, $netAmount - $discount);
     }
 
+    /**
+     * @param list<int> $ticketTypeIds
+     */
     public function discountAmount(float $netAmount, Offer $offer, array $ticketTypeIds = []): float
     {
         return max(0.0, $netAmount - $this->discountedNet($netAmount, $offer, $ticketTypeIds));

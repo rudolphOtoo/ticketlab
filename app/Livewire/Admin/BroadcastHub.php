@@ -209,7 +209,7 @@ class BroadcastHub extends Component
             ],
         ]);
 
-        $this->flashMessage = 'Test SMS sent to ' . PhoneNumber::display($phone) . '.';
+        $this->flashMessage = 'Test SMS sent to ' . (PhoneNumber::display($phone) ?? $phone) . '.';
     }
 
     public function cancelBroadcast(int $broadcastId): void
