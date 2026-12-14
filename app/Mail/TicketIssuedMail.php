@@ -91,7 +91,7 @@ class TicketIssuedMail extends Mailable
             if ($eventZone !== null && filled($eventZone->whatsapp_group_link)) {
                 $links[] = [
                     'name' => $attendee->subdivision->name ?? $this->order->subdivision->name ?? 'your zone',
-                    'url' => $eventZone->whatsapp_group_link,
+                    'url' => (string) $eventZone->whatsapp_group_link,
                 ];
             }
         }
@@ -102,7 +102,7 @@ class TicketIssuedMail extends Mailable
             if ($eventZone !== null && filled($eventZone->whatsapp_group_link)) {
                 $links[] = [
                     'name' => $this->order->subdivision->name ?? 'your zone',
-                    'url' => $eventZone->whatsapp_group_link,
+                    'url' => (string) $eventZone->whatsapp_group_link,
                 ];
             }
         }

@@ -16,6 +16,7 @@ use App\Models\SessionLedger;
 use App\Models\TicketType;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -254,8 +255,11 @@ class EventReset extends Component
     {
         $query = SessionLedger::query()->where('organization_id', $event->organization_id);
 
+        $connection = $query->getConnection();
+        $isPgsql = $connection instanceof Connection && $connection->getDriverName() === 'pgsql';
+
         return (
-            $query->getConnection()->getDriverName() === 'pgsql'
+            $isPgsql
                 ? $query->whereRaw("(snapshot->>'event_id')::int = ?", [$event->id])
                 : $query->where('snapshot->event_id', $event->id)
         );

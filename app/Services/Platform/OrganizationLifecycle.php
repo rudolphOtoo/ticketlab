@@ -188,6 +188,7 @@ final readonly class OrganizationLifecycle
             $organization,
             $actor,
             'organization.' . match ($status) {
+                OrganizationStatus::Pending => 'pending',
                 OrganizationStatus::Active => 'reactivated',
                 OrganizationStatus::Suspended => 'suspended',
                 OrganizationStatus::Archived => 'archived',

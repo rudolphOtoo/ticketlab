@@ -103,12 +103,18 @@ class OfferManager extends Component
         $this->eventId = $offer->event_id;
         $this->maxUses = $offer->max_uses;
         $this->maxUsesPerUser = $offer->max_uses_per_user;
-        $this->startsAt = $offer->starts_at?->format('Y-m-d\\TH:i');
-        $this->endsAt = $offer->ends_at?->format('Y-m-d\\TH:i');
+        $this->startsAt = $this->dateTimeInput($offer->starts_at);
+        $this->endsAt = $this->dateTimeInput($offer->ends_at);
+        $this->applicableTicketTypeIds = $offer->applicableTicketTypeIdList();
         $this->minOrderValuePesewas = $offer->min_order_value_pesewas;
-        $this->applicableTicketTypeIds = $offer->applicable_ticket_type_ids ?? [];
+
         $this->isActive = $offer->is_active;
         $this->isModalOpen = true;
+    }
+
+    private function dateTimeInput(mixed $value): ?string
+    {
+        return $value instanceof \DateTimeInterface ? $value->format('Y-m-d\\TH:i') : null;
     }
 
     public function updatedEventId(): void

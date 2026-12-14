@@ -73,7 +73,7 @@ class DatabaseSeeder extends Seeder
             $this->logins[] = [
                 'role' => 'Staff',
                 'organisation' => $staffOrg->name,
-                'zone' => $staffZone?->name ?? 'All',
+                'zone' => $staffZone !== null ? $staffZone->name : 'All',
                 'email' => $staff->email,
             ];
         }

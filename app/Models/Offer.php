@@ -4,15 +4,12 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Offer extends Model
 {
-    use HasFactory;
-
     protected $fillable = [
         'organization_id',
         'event_id',
@@ -48,24 +45,44 @@ class Offer extends Model
         ];
     }
 
+    /** @return BelongsTo<Organization, $this> */
     public function organization(): BelongsTo
     {
         return $this->belongsTo(Organization::class);
     }
 
+    /** @return BelongsTo<Event, $this> */
     public function event(): BelongsTo
     {
         return $this->belongsTo(Event::class);
     }
 
+    /** @return HasMany<OfferRedemption, $this> */
     public function redemptions(): HasMany
     {
         return $this->hasMany(OfferRedemption::class);
     }
 
+    /** @return BelongsTo<User, $this> */
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * The ticket types this offer applies to, as integers. An empty list means every ticket type.
+     *
+     * @return list<int>
+     */
+    public function applicableTicketTypeIdList(): array
+    {
+        $ids = $this->getAttribute('applicable_ticket_type_ids');
+
+        if (!is_array($ids)) {
+            return [];
+        }
+
+        return array_values(array_map(static fn(mixed $id): int => (int) $id, $ids));
     }
 
     public function isCurrentlyValid(): bool

@@ -400,7 +400,7 @@ class OnboardOrganization extends Component
 
         $result = $client->send($config, $message, [$this->adminPhone]);
 
-        if (!$result->ok) {
+        if (!$result->successful) {
             Log::warning('Onboarding SMS invitation failed.', [
                 'organization_id' => $organization->id,
                 'error' => $result->message,
