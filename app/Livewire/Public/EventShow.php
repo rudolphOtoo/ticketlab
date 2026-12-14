@@ -528,6 +528,11 @@ class EventShow extends Component
                     $activeFormFields->map(static fn(EventFormField $field): array => [
                         'id' => $field->id,
                         'key' => $field->field_key,
+                        'label' => $field->label,
+                        'type' => $field->field_type,
+                        'required' => (bool) $field->is_required,
+                        'placeholder' => $field->placeholder,
+                        'options' => $field->normalizedOptions(),
                         'sectionId' => $field->event_form_section_id,
                         'scope' => $field->scope,
                         'appliesToAll' => $field->applies_to_all_ticket_types,
