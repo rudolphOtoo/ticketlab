@@ -6,6 +6,7 @@ use App\Enums\OrganizationStatus;
 use App\Models\Organization;
 use App\Models\PlatformAuditLog;
 use App\Models\User;
+use SensitiveParameter;
 
 /*
  * End-to-end user stories in a real browser:
@@ -15,7 +16,7 @@ use App\Models\User;
  * 4. A super admin rejects from the same list; the organisation is archived and the audit trail records it.
  */
 
-function sign_in(object $page, string $email, string $password): object
+function sign_in(object $page, string $email, #[SensitiveParameter] string $password): object
 {
     return $page->type('#email', $email)->type('#password', $password)->click('[data-test=login-button]')->wait(2);
 }
