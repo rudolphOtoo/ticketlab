@@ -604,7 +604,7 @@ test('per-ticket questions render one grouped section per selected ticket', func
     Livewire::test(EventShow::class, ['org_slug' => 'grace-hub', 'event_slug' => 'leaders-summit'])
         ->set('ticketTypeId', $this->ticket->id)
         ->set('quantity', 2)
-        ->assertSee('Per-ticket Information')
+        ->assertSee('Per-ticket answers')
         ->assertSee('Ticket #1')
         ->assertSee('Ticket #2')
         ->assertSeeHtml('wire:model="customFieldResponses.badge_name__per_attendee.0"')

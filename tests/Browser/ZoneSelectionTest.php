@@ -182,7 +182,7 @@ test('a server validation error keeps the checkout open and the buyer\'s choices
         ->click('Zone B')
         ->click('[data-proceed]')
         ->click('[data-pay]')
-        ->assertSee('The customer name field is required.')
+        ->assertSee('Please enter your full name.')
         ->assertVisible('[data-checkout-modal]')
         ->assertChecked("#zone-{$this->zoneB->id}")
         ->assertSeeIn('[data-total]', 'GHS 101.99')
