@@ -82,7 +82,6 @@ trait ManagesEventFormSections
             return;
         }
 
-        /** @var list<int> $ids */
         $ids = array_values(array_unique(array_filter(
             array_map(static fn(mixed $id): int => (int) $id, $this->section_ticket_type_ids),
             static fn(int $id): bool => $id > 0,

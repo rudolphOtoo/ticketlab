@@ -23,11 +23,13 @@ class OfferRedemption extends Model
         ];
     }
 
+    /** @return BelongsTo<Offer, $this> */
     public function offer(): BelongsTo
     {
         return $this->belongsTo(Offer::class);
     }
 
+    /** @return BelongsTo<Order, $this> */
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);

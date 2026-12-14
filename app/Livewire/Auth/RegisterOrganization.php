@@ -15,6 +15,7 @@ use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use RuntimeException;
 
 /**
  * Public self-service: a seller creates their own organisation and admin account.
@@ -95,6 +96,10 @@ class RegisterOrganization extends Component
 
             $admin->assignMembership('admin', $organization->id);
         });
+
+        if (!$admin instanceof User) {
+            throw new RuntimeException('The organisation admin was not created.');
+        }
 
         event(new Registered($admin));
 

@@ -190,8 +190,9 @@ class EventShow extends Component
 
             // A fully discounted (free) order never touches Paystack: issue tickets directly.
             if ($order->gross_pesewas <= 0) {
-                if ($this->appliedOffer() !== null) {
-                    $this->offerService()->redeem($this->appliedOffer(), $order, $order->customer_email);
+                $offer = $this->appliedOffer();
+                if ($offer !== null) {
+                    $this->offerService()->redeem($offer, $order, $order->customer_email);
                 }
 
                 app(OrderFulfillmentService::class)->fulfill($order, [
@@ -527,6 +528,11 @@ class EventShow extends Component
                     $activeFormFields->map(static fn(EventFormField $field): array => [
                         'id' => $field->id,
                         'key' => $field->field_key,
+                        'label' => $field->label,
+                        'type' => $field->field_type,
+                        'required' => (bool) $field->is_required,
+                        'placeholder' => $field->placeholder,
+                        'options' => $field->normalizedOptions(),
                         'sectionId' => $field->event_form_section_id,
                         'scope' => $field->scope,
                         'appliesToAll' => $field->applies_to_all_ticket_types,
@@ -1166,6 +1172,9 @@ class EventShow extends Component
             ->findOrFail($this->eventId);
     }
 
+    /**
+     * @return array{code: string, type: string, value: float, applicableTicketTypeIds: list<int>|null, minOrderValuePesewas: int|null}|null
+     */
     private function offerConfig(Organization $organization): ?array
     {
         if ($this->appliedOfferId === null) {
@@ -1178,12 +1187,16 @@ class EventShow extends Component
             return null;
         }
 
+        $applicableIds = $offer->applicableTicketTypeIdList();
+
         return [
-            'code' => $offer->code,
-            'type' => $offer->type,
+            'code' => (string) $offer->code,
+            'type' => (string) $offer->type,
             'value' => (float) $offer->value,
-            'applicableTicketTypeIds' => $offer->applicable_ticket_type_ids,
-            'minOrderValuePesewas' => $offer->min_order_value_pesewas,
+            'applicableTicketTypeIds' => $applicableIds === [] ? null : $applicableIds,
+            'minOrderValuePesewas' => $offer->min_order_value_pesewas !== null
+                ? (int) $offer->min_order_value_pesewas
+                : null,
         ];
     }
 
@@ -1201,20 +1214,21 @@ class EventShow extends Component
         return app(OfferService::class);
     }
 
+    /**
+     * @param array{id?: int|string, price?: int|float|string}|null $initialTicket
+     */
     private function discountedNetForInitial(?array $initialTicket, Organization $organization): float
     {
-        $net = (($initialTicket['price'] ?? 0) * $this->quantity) / 100;
+        $net = ((int) ($initialTicket['price'] ?? 0) * $this->quantity) / 100;
         $offer = $this->appliedOffer();
 
         if ($offer === null) {
             return $net;
         }
 
-        return $this->offerService()->discountedNet(
-            $net,
-            $offer,
-            $initialTicket !== null ? [(int) $initialTicket['id']] : [],
-        );
+        $ticketTypeId = $initialTicket['id'] ?? null;
+
+        return $this->offerService()->discountedNet($net, $offer, $ticketTypeId !== null ? [(int) $ticketTypeId] : []);
     }
 
     private function platformFee(Organization $organization): float

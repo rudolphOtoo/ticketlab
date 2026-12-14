@@ -67,14 +67,11 @@
                         </div>
                     @endif
 
-                    <div class="space-y-6 p-6 sm:p-8">
-                        <div class="flex flex-wrap items-center gap-3 text-sm text-[var(--text-secondary)]">
+                    <div class="space-y-5 p-5 sm:p-7">
+                        <div class="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-[var(--text-secondary)]">
                             <span class="inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-1 font-medium">
-                                <span class="size-2 rounded-full bg-emerald-500"></span>
-                                {{ $event->start_at->format('D, j M Y') }}
-                                @if (! $event->start_at->isSameDay($event->end_at))
-                                    – {{ $event->end_at->format('D, j M Y') }}
-                                @endif
+                                <span class="size-1.5 rounded-full bg-emerald-500"></span>
+                                {{ $event->start_at->format('D, j M Y') }} · {{ $event->start_at->format('g:i A') }}@if (! $event->start_at->isSameDay($event->end_at)) – {{ $event->end_at->format('D, j M Y, g:i A') }}@else – {{ $event->end_at->format('g:i A') }}@endif
                             </span>
                             @if ($event->venue)
                                 <span class="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-1 font-medium">
@@ -108,40 +105,32 @@
                                     }
                                 }"
                                 x-show="!isPast"
-                                class="grid grid-cols-4 gap-3 text-center"
+                                class="grid grid-cols-4 gap-2 text-center sm:max-w-md"
                             >
-                                <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 shadow-xs">
-                                    <div class="font-mono text-2xl font-black text-[var(--text-primary)] tabular-nums" x-text="String(days).padStart(2,'0')">00</div>
-                                    <div class="text-[11px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wider">Days</div>
+                                <div class="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-2.5">
+                                    <div class="font-mono text-lg font-black text-[var(--text-primary)] tabular-nums sm:text-xl" x-text="String(days).padStart(2,'0')">00</div>
+                                    <div class="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">Days</div>
                                 </div>
-                                <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 shadow-xs">
-                                    <div class="font-mono text-2xl font-black text-[var(--text-primary)] tabular-nums" x-text="String(hours).padStart(2,'0')">00</div>
-                                    <div class="text-[11px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wider">Hours</div>
+                                <div class="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-2.5">
+                                    <div class="font-mono text-lg font-black text-[var(--text-primary)] tabular-nums sm:text-xl" x-text="String(hours).padStart(2,'0')">00</div>
+                                    <div class="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">Hours</div>
                                 </div>
-                                <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 shadow-xs">
-                                    <div class="font-mono text-2xl font-black text-[var(--text-primary)] tabular-nums" x-text="String(minutes).padStart(2,'0')">00</div>
-                                    <div class="text-[11px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wider">Minutes</div>
+                                <div class="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-2.5">
+                                    <div class="font-mono text-lg font-black text-[var(--text-primary)] tabular-nums sm:text-xl" x-text="String(minutes).padStart(2,'0')">00</div>
+                                    <div class="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">Mins</div>
                                 </div>
-                                <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3 shadow-xs">
-                                    <div class="font-mono text-2xl font-black text-[var(--text-primary)] tabular-nums" x-text="String(seconds).padStart(2,'0')">00</div>
-                                    <div class="text-[11px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wider">Seconds</div>
+                                <div class="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-2.5">
+                                    <div class="font-mono text-lg font-black text-[var(--text-primary)] tabular-nums sm:text-xl" x-text="String(seconds).padStart(2,'0')">00</div>
+                                    <div class="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">Secs</div>
                                 </div>
                             </div>
                         @endif
 
                         <div>
-                            <h2 class="text-xl font-bold tracking-tight text-[var(--text-primary)]">About this event</h2>
-                            <p class="mt-2 whitespace-pre-line text-sm leading-7 text-[var(--text-secondary)]">
+                            <h2 class="text-base font-bold tracking-tight text-[var(--text-primary)]">About this event</h2>
+                            <p class="mt-2 whitespace-pre-line text-sm leading-6 text-[var(--text-secondary)]">
                                 {{ $event->description ?: 'Join us for this special gathering. Select a ticket tier below to reserve your seat.' }}
                             </p>
-                        </div>
-
-                        <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-4 text-xs text-[var(--text-secondary)] space-y-1">
-                            <p class="font-semibold text-[var(--text-primary)]">{{ $event->start_at->format('l, j F Y') }}</p>
-                            <p>{{ $event->start_at->format('g:i A') }} – {{ $event->end_at->format('g:i A') }}</p>
-                            @if ($event->venue)
-                                <p class="mt-1">📍 {{ $event->venue }}</p>
-                            @endif
                         </div>
                     </div>
                 </div>
@@ -203,17 +192,26 @@
                     @if ($subdivisions->isNotEmpty())
                         <div class="pt-4 border-t border-[var(--border-hairline)]">
                         <fieldset data-zone-venues>
-                            <legend class="text-xs font-semibold text-[var(--text-secondary)]">
-                                Select your {{ $organization->subdivision_label }}
-                            </legend>
+                            <div class="flex items-baseline justify-between gap-3">
+                                <legend class="text-xs font-semibold text-[var(--text-primary)]">
+                                    Select your {{ $organization->subdivision_label }}
+                                </legend>
+                                <p class="text-[11px] text-[var(--text-tertiary)]">Pick where you'll attend</p>
+                            </div>
 
-                            <ul class="mt-2 grid gap-2">
+                            <ul class="mt-3 grid gap-2 sm:grid-cols-2">
                                 @foreach ($subdivisions as $zone)
-                                    @php $zv = $zoneVenues[$zone->id]; @endphp
-                                    <li wire:key="zone-{{ $zone->id }}">
+                                    @php
+                                        $zv = $zoneVenues[$zone->id];
+                                        $defaultWhen = $event->start_at->format('D, j M Y') . ' · ' . $event->start_at->format('g:i A');
+                                        $defaultPlace = $event->venue;
+                                        $showWhen = filled($zv->when()) && $zv->when() !== $defaultWhen;
+                                        $showPlace = filled($zv->place()) && $zv->place() !== $defaultPlace;
+                                    @endphp
+                                    <li wire:key="zone-{{ $zone->id }}" class="min-w-0">
                                         <label
                                             data-zone="{{ $zone->id }}"
-                                            class="group/zone block w-full cursor-pointer rounded-xl border border-[var(--border-hairline)] px-3 py-2 text-left text-xs hover:bg-[var(--bg-subtle)] has-checked:border-[var(--border-focused)] has-checked:bg-[var(--bg-subtle)] has-checked:ring-1 has-checked:ring-[var(--border-focused)] has-focus-visible:ring-2 has-focus-visible:ring-[var(--border-focused)]"
+                                            class="group/zone relative flex h-full w-full cursor-pointer items-start gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-3 text-left text-xs hover:border-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] has-checked:border-[var(--border-focused)] has-checked:bg-[var(--bg-subtle)] has-checked:ring-1 has-checked:ring-[var(--border-focused)] has-focus-visible:ring-2 has-focus-visible:ring-[var(--border-focused)]"
                                         >
                                             <input
                                                 type="radio"
@@ -224,23 +222,33 @@
                                                 x-model.number="zoneId"
                                                 @checked((int) $subdivisionId === $zone->id)
                                             />
-                                            <span class="flex items-center justify-between gap-2">
-                                                <span class="block font-semibold text-[var(--text-primary)]">{{ $zone->name }}</span>
-                                                <span aria-hidden="true" class="size-3.5 rounded-full border border-[var(--border-hairline)] group-has-checked/zone:border-4 group-has-checked/zone:border-[var(--border-focused)]"></span>
+                                            <span aria-hidden="true" class="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-input)] text-[var(--color-primary-fg)] group-has-checked/zone:border-[var(--color-primary)] group-has-checked/zone:bg-[var(--color-primary)]">
+                                                <svg class="size-2.5 opacity-0 group-has-checked/zone:opacity-100" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.704 5.29a1 1 0 010 1.42l-7.5 7.5a1 1 0 01-1.42 0l-3-3a1 1 0 111.42-1.42l2.29 2.29 6.79-6.79a1 1 0 011.42 0z" clip-rule="evenodd"/></svg>
                                             </span>
-                                            <span class="block text-[var(--text-secondary)]">{{ $zv->when() }}</span>
-                                            @if ($zv->place())
-                                                <span class="block text-[var(--text-secondary)]">📍 {{ $zv->place() }}</span>
-                                            @endif
+                                            <span class="min-w-0 flex-1">
+                                                <span class="flex items-center justify-between gap-2">
+                                                    <span class="block truncate font-semibold text-[var(--text-primary)]">{{ $zone->name }}</span>
+                                                    <span class="hidden shrink-0 rounded-full bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] group-has-checked/zone:inline-flex">Selected</span>
+                                                </span>
+                                                @if ($showWhen)
+                                                    <span class="mt-1 block truncate text-[11px] text-[var(--text-secondary)]">{{ $zv->when() }}</span>
+                                                @endif
+                                                @if ($showPlace)
+                                                    <span class="mt-0.5 block truncate text-[11px] text-[var(--text-secondary)]">📍 {{ $zv->place() }}</span>
+                                                @endif
+                                                @if (! $showWhen && ! $showPlace)
+                                                    <span class="mt-1 block text-[11px] text-[var(--text-tertiary)]">Uses the main event schedule</span>
+                                                @endif
+                                            </span>
                                         </label>
                                         @if ($zv->mapUrl)
-                                            <a href="{{ $zv->mapUrl }}" target="_blank" rel="noopener noreferrer" class="mt-0.5 inline-block pl-3 text-[11px] font-semibold underline text-[var(--text-secondary)]">Open map</a>
+                                            <a href="{{ $zv->mapUrl }}" target="_blank" rel="noopener noreferrer" class="mt-1 inline-flex pl-7 text-[11px] font-semibold text-[var(--text-secondary)] underline decoration-[var(--border-hairline)] underline-offset-2 hover:text-[var(--text-primary)]">Open map</a>
                                         @endif
                                     </li>
                                 @endforeach
                             </ul>
                             @error('subdivisionId')
-                                <p class="mt-1 text-xs text-rose-500">{{ $message }}</p>
+                                <p class="mt-2 text-xs text-rose-500">{{ $message }}</p>
                             @enderror
                         </fieldset>
                         </div>
@@ -419,37 +427,45 @@
                     </div>
                 @endif
 
-                <!-- Event Information Overview: real event details, not the questionnaire. -->
-                <div class="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-md sm:p-8 space-y-4">
-                    <div>
-                        <h2 class="text-xl font-bold tracking-tight text-[var(--text-primary)]">Event Information</h2>
-                    </div>
-                    <div class="grid gap-2.5 sm:grid-cols-2">
-                        <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-3.5">
-                            <p class="text-xs font-bold text-[var(--text-primary)]">Date</p>
-                            <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">{{ $event->start_at->format('l, j F Y') }}@if (! $event->start_at->isSameDay($event->end_at)) – {{ $event->end_at->format('l, j F Y') }}@endif</p>
-                            <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">{{ $event->start_at->format('g:i A') }} – {{ $event->end_at->format('g:i A') }}</p>
+                <!-- Event Information Overview: only show zone-specific details not already surfaced above. -->
+                @php
+                    $defaultWhen = $event->start_at->format('D, j M Y') . ' · ' . $event->start_at->format('g:i A');
+                    $defaultPlace = $event->venue;
+                    $zoneInfoCards = $subdivisions->map(function ($zone) use ($zoneVenues, $defaultWhen, $defaultPlace) {
+                        $zv = $zoneVenues[$zone->id] ?? null;
+                        $when = $zv?->when();
+                        $place = $zv?->place();
+                        $showWhen = filled($when) && $when !== $defaultWhen;
+                        $showPlace = filled($place) && $place !== $defaultPlace;
+                        $hasExtra = $showWhen || $showPlace || filled($zv?->mapUrl);
+
+                        return ['zone' => $zone, 'zv' => $zv, 'showWhen' => $showWhen, 'showPlace' => $showPlace, 'when' => $when, 'place' => $place, 'hasExtra' => $hasExtra];
+                    })->filter(static fn (array $card): bool => $card['hasExtra'])->values();
+                @endphp
+                @if ($zoneInfoCards->isNotEmpty())
+                    <div class="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-md sm:p-8 space-y-4">
+                        <div>
+                            <h2 class="text-xl font-bold tracking-tight text-[var(--text-primary)]">{{ $organization->subdivision_label }} details</h2>
+                            <p class="mt-1 text-xs text-[var(--text-secondary)]">Only locations or times that differ from the main event are listed here.</p>
                         </div>
-                        @if ($event->venue)
-                            <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-3.5">
-                                <p class="text-xs font-bold text-[var(--text-primary)]">Venue</p>
-                                <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">📍 {{ $event->venue }}</p>
-                            </div>
-                        @endif
-                        @foreach ($subdivisions as $zone)
-                            @php $zv = $zoneVenues[$zone->id] ?? null; @endphp
-                            <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-3.5">
-                                <p class="text-xs font-bold text-[var(--text-primary)]">{{ $zone->name }}</p>
-                                @if ($zv)
-                                    <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">{{ $zv->when() }}</p>
-                                    @if ($zv->place())
-                                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">📍 {{ $zv->place() }}</p>
+                        <div class="grid gap-2.5 sm:grid-cols-2">
+                            @foreach ($zoneInfoCards as $card)
+                                <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-3.5">
+                                    <p class="text-xs font-bold text-[var(--text-primary)]">{{ $card['zone']->name }}</p>
+                                    @if ($card['showWhen'])
+                                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">{{ $card['when'] }}</p>
                                     @endif
-                                @endif
-                            </div>
-                        @endforeach
+                                    @if ($card['showPlace'])
+                                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">📍 {{ $card['place'] }}</p>
+                                    @endif
+                                    @if ($card['zv']?->mapUrl)
+                                        <a href="{{ $card['zv']->mapUrl }}" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex text-[11px] font-semibold text-[var(--text-secondary)] underline decoration-[var(--border-hairline)] underline-offset-2 hover:text-[var(--text-primary)]">Open map</a>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </div>
                     </div>
-                </div>
+                @endif
             </section>
 
             <!-- Order Summary Sticky Card (Right Rail): worked out in the browser from the same fee formula as the server -->
@@ -464,18 +480,19 @@
 
                     <div x-show="ticket" @if ($initialTicket === null) x-cloak @endif class="space-y-5">
                         <div class="flex items-start justify-between gap-4 border-b border-[var(--border-hairline)] pb-4">
-                            <div>
-                                <p class="font-bold text-[var(--text-primary)]" x-text="ticket?.name">{{ $initialTicket['name'] ?? '' }}</p>
+                            <div class="min-w-0">
+                                <p class="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">Selected ticket</p>
+                                <p class="truncate font-bold text-[var(--text-primary)]" data-summary-tier x-text="ticket?.name">{{ $initialTicket['name'] ?? '' }}</p>
                                 <p class="text-xs text-[var(--text-secondary)] mt-0.5">
                                     <span x-text="ticket ? money(ticket.price) : ''">GHS {{ number_format(($initialTicket['price'] ?? 0) / 100, 2) }}</span>
-                                    x <span x-text="quantity">{{ $quantity }}</span>
+                                    x <span class="font-semibold text-[var(--text-primary)]" data-summary-quantity x-text="quantity">{{ $quantity }}</span>
                                 </p>
                             </div>
-                            <p class="font-bold text-[var(--text-primary)]" x-text="money(totals.net)">GHS {{ number_format($initialTotals['net'], 2) }}</p>
+                            <p class="shrink-0 font-bold text-[var(--text-primary)]" x-text="money(totals.net)">GHS {{ number_format($initialTotals['net'], 2) }}</p>
                         </div>
 
                         @if ($subdivisions->isNotEmpty())
-                            <div class="text-xs" data-selected-zone>
+                            <div class="min-h-16 text-xs" data-selected-zone>
                                 <p class="font-semibold text-[var(--text-secondary)]">{{ $organization->subdivision_label }}</p>
                                 <template x-if="zone">
                                     <div>
@@ -502,7 +519,11 @@
                         <dl class="space-y-2 text-xs">
                             <div class="flex justify-between text-[var(--text-secondary)]">
                                 <dt>Ticket Subtotal</dt>
-                                <dd class="font-medium text-[var(--text-primary)]" x-text="money(totals.net)">GHS {{ number_format($initialTotals['net'], 2) }}</dd>
+                                <dd class="font-medium text-[var(--text-primary)]" data-summary-subtotal x-text="money(totals.subtotal)">GHS {{ number_format((($initialTicket['price'] ?? 0) * $quantity) / 100, 2) }}</dd>
+                            </div>
+                            <div class="flex justify-between text-[var(--text-secondary)]" data-summary-discount x-show="totals.discount > 0" x-cloak>
+                                <dt>Discount <span class="text-[var(--text-tertiary)]" x-text="offer?.code ? '(' + offer.code + ')' : ''"></span></dt>
+                                <dd class="font-semibold text-emerald-600 dark:text-emerald-400" x-text="'− ' + money(totals.discount)"></dd>
                             </div>
                             @if ($checkout['fee']['platformFee'] > 0)
                                 <div class="flex justify-between text-[var(--text-secondary)]">
@@ -553,11 +574,15 @@
             aria-labelledby="checkout-title"
             @click.outside="if (! paying) open = false"
             x-trap.noscroll="open"
-            class="w-full max-w-lg rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl sm:p-8 space-y-5 my-8 max-h-[90vh] overflow-y-auto animate-physical-modal"
+            data-checkout-modal-panel
+            class="w-full max-w-lg rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl sm:p-8 space-y-5 my-8 max-h-[90vh] overflow-y-auto animate-physical-modal motion-reduce:animate-none"
         >
-                <div class="flex items-start justify-between">
-                    <div>
-                        <h3 id="checkout-title" class="text-lg font-bold text-[var(--text-primary)]">Attendee Checkout</h3>
+                <div class="flex items-start justify-between gap-4">
+                    <div class="min-w-0">
+                        <p class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]" data-step-indicator>
+                            Step <span x-text="stepIndex + 1"></span> of <span x-text="stepCount()"></span>
+                        </p>
+                        <h3 id="checkout-title" class="text-lg font-bold text-[var(--text-primary)]" x-text="currentStep().title">Your details</h3>
                         <p class="text-xs text-[var(--text-secondary)] mt-0.5">
                             <span x-text="ticket?.name"></span> • <span x-text="quantity"></span> ticket(s)
                         </p>
@@ -565,11 +590,26 @@
                     <button
                         type="button"
                         @click="open = false"
-                        class="size-8 rounded-full border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center justify-center transition cursor-pointer press-scale"
+                        class="size-8 shrink-0 rounded-full border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center justify-center transition cursor-pointer press-scale"
                         aria-label="Close checkout"
                     >
                         <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
                     </button>
+                </div>
+
+                <div class="space-y-2" aria-hidden="true">
+                    <div class="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                        <div class="h-full rounded-full bg-[var(--color-primary)] transition-[width] duration-300 motion-reduce:transition-none" :style="`width:${progressPct()}%`"></div>
+                    </div>
+                    <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                        <template x-for="(step, index) in steps()" :key="step.key">
+                            <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors motion-reduce:transition-none"
+                                  :class="index === stepIndex ? 'border-[var(--border-focused)] bg-[var(--bg-subtle)] text-[var(--text-primary)]' : (stepIsComplete(index) ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-[var(--border-hairline)] text-[var(--text-tertiary)]')">
+                                <svg x-show="stepIsComplete(index)" class="size-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                                <span x-text="index + 1"></span>
+                            </span>
+                        </template>
+                    </div>
                 </div>
 
                 @if ($flashMessage)
@@ -577,6 +617,10 @@
                         {{ $flashMessage }}
                     </div>
                 @endif
+
+                <div x-show="completedFree" x-cloak role="status" class="rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-3 text-xs text-emerald-700 dark:text-emerald-300 font-medium motion-safe:animate-pulse">
+                    Registration confirmed — getting your ticket ready…
+                </div>
 
                 <p x-show="choiceError && open" x-text="choiceError" x-cloak role="alert" class="rounded-xl bg-[var(--status-danger-bg)] border border-[var(--status-danger)]/20 p-3 text-xs text-[var(--status-danger)] font-medium"></p>
 
@@ -589,191 +633,252 @@
                     @enderror
                 @endforeach
 
-                <form @submit.prevent="pay()" class="space-y-4">
-                    <div>
-                        <label for="customerName" class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Full Name</label>
-                        <input
-                            id="customerName"
-                            type="text"
-                            wire:model="customerName"
-                            class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3.5 py-2 text-xs shadow-xs focus:border-[var(--border-focused)] focus:outline-hidden"
-                            placeholder="Kwame Mensah"
-                        />
-                        @error('customerName') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
-                    </div>
-
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <form @submit.prevent="submit()" @keydown="handleEnter($event)" class="space-y-4" novalidate>
+                    <div x-show="currentStep().kind === 'contact'" x-transition.opacity.duration.150ms class="space-y-4 motion-reduce:transition-none" data-step="contact">
                         <div>
-                            <label for="customerEmail" class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Email Address</label>
+                            <label for="customerName" class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Full Name <span class="text-rose-500">*</span></label>
                             <input
-                                id="customerEmail"
-                                type="email"
-                                wire:model="customerEmail"
-                                class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3.5 py-2 text-xs shadow-xs focus:border-[var(--border-focused)] focus:outline-hidden"
-                                placeholder="kwame@example.com"
+                                id="customerName"
+                                type="text"
+                                wire:model="customerName"
+                                autocomplete="name"
+                                maxlength="255"
+                                class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3.5 py-2.5 text-xs shadow-xs focus:border-[var(--border-focused)] focus:outline-hidden"
+                                placeholder="Kwame Mensah"
+                                data-contact-field="customerName"
                             />
-                            @error('customerEmail') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
+                            <p x-show="clientErrorForContact('customerName')" x-text="clientErrorForContact('customerName')" x-cloak class="mt-1 text-xs text-rose-500" aria-live="polite"></p>
+                            @error('customerName') <p class="mt-1 text-xs text-rose-500" data-server-error data-error-step="contact">{{ $message }}</p> @enderror
                         </div>
 
-                        <div>
-                            <label for="customerPhone" class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Mobile Phone (MoMo)</label>
-                            <input
-                                id="customerPhone"
-                                type="tel"
-                                wire:model="customerPhone"
-                                class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3.5 py-2 text-xs shadow-xs focus:border-[var(--border-focused)] focus:outline-hidden"
-                                placeholder="0244123456"
-                            />
-                            @error('customerPhone') <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
-                        </div>
-                    </div>
-
-                    @if ($subdivisions->isNotEmpty())
-                        <div class="rounded-xl border border-[var(--border-hairline)] px-3.5 py-2 text-xs" data-chosen-zone-venue>
-                            <div class="flex items-center justify-between gap-2">
-                                <span class="font-semibold text-[var(--text-secondary)]">{{ $organization->subdivision_label }}</span>
-                                <button type="button" @click="open = false; $nextTick(() => document.querySelector('[data-zone-venues] input:checked, [data-zone-venues] input')?.focus())" class="text-[11px] font-semibold underline text-[var(--text-secondary)] cursor-pointer">Change</button>
-                            </div>
-                            <p class="font-bold text-[var(--text-primary)]" x-text="zone?.name"></p>
-                            <p class="text-[11px] text-[var(--text-secondary)]">
-                                <span x-text="zone?.when"></span><span x-show="zone?.place" x-text="' · 📍 ' + zone?.place"></span>
-                            </p>
-                        </div>
-                    @endif
-
-                    <!-- Dynamic Questionnaire: order-scoped questions appear once; per-ticket questions repeat. -->
-                    @if ($formFields->isNotEmpty())
-                        <div class="border-t border-[var(--border-hairline)] pt-4 space-y-4" data-questionnaire>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                                <h4 class="text-xs font-bold text-[var(--text-primary)]">Registration Questions</h4>
-                                <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">Only questions relevant to the selected ticket are shown.</p>
+                                <label for="customerEmail" class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Email Address <span class="text-rose-500">*</span></label>
+                                <input
+                                    id="customerEmail"
+                                    type="email"
+                                    wire:model="customerEmail"
+                                    autocomplete="email"
+                                    inputmode="email"
+                                    maxlength="255"
+                                    class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3.5 py-2.5 text-xs shadow-xs focus:border-[var(--border-focused)] focus:outline-hidden"
+                                    placeholder="kwame@example.com"
+                                    data-contact-field="customerEmail"
+                                />
+                                <p x-show="clientErrorForContact('customerEmail')" x-text="clientErrorForContact('customerEmail')" x-cloak class="mt-1 text-xs text-rose-500" aria-live="polite"></p>
+                                @error('customerEmail') <p class="mt-1 text-xs text-rose-500" data-server-error data-error-step="contact">{{ $message }}</p> @enderror
                             </div>
 
-                            @php
-                                $unsectionedOrder = $orderFormFields->whereNull('event_form_section_id')->values();
-                                $unsectionedAttendee = $attendeeFormFields->whereNull('event_form_section_id')->values();
-                                $sectionBlocks = $formSections->map(function ($section) use ($orderFormFields, $attendeeFormFields) {
-                                    return [
-                                        'section' => $section,
-                                        'order' => $orderFormFields->where('event_form_section_id', $section->id)->values(),
-                                        'attendee' => $attendeeFormFields->where('event_form_section_id', $section->id)->values(),
-                                    ];
-                                })->filter(fn ($block) => $block['order']->isNotEmpty() || $block['attendee']->isNotEmpty())->values();
-                            @endphp
-
-                            @if ($unsectionedOrder->isNotEmpty() || $unsectionedAttendee->isNotEmpty())
-                                <section class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/20 p-4 space-y-3" data-question-section="general">
-                                    <div>
-                                        <p class="text-xs font-bold text-[var(--text-primary)]">Additional Information</p>
-                                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">General questions for this registration.</p>
-                                    </div>
-
-                                    @foreach ($unsectionedOrder as $field)
-                                        <div x-show="isQuestionVisible({{ $field->id }})" x-cloak>
-                                            @include('livewire.public.partials.question-field', [
-                                                'field' => $field,
-                                                'answerPath' => 'customFieldResponses.' . $field->field_key,
-                                                'idPrefix' => 'order',
-                                            ])
-                                        </div>
-                                    @endforeach
-
-                                    @if ($unsectionedAttendee->isNotEmpty())
-                                        <div class="space-y-3 border-t border-[var(--border-hairline)] pt-3">
-                                            <p class="text-[11px] font-semibold text-[var(--text-secondary)]">Per-ticket Information</p>
-                                            @for ($ticketIndex = 0; $ticketIndex < $maxPerOrder; $ticketIndex++)
-                                                <fieldset wire:key="attendee-general-{{ $ticketIndex }}" x-show="quantity > {{ $ticketIndex }}" x-cloak class="rounded-xl border border-[var(--border-hairline)] p-3 space-y-3">
-                                                    <legend class="px-1 text-[11px] font-bold text-[var(--text-primary)]">Ticket #{{ $ticketIndex + 1 }}</legend>
-                                                    @foreach ($unsectionedAttendee as $field)
-                                                        <div x-show="isQuestionVisible({{ $field->id }})" x-cloak>
-                                                            @include('livewire.public.partials.question-field', [
-                                                                'field' => $field,
-                                                                'answerPath' => 'customFieldResponses.' . $field->field_key . '__per_attendee.' . $ticketIndex,
-                                                                'idPrefix' => 'ticket-' . $ticketIndex,
-                                                            ])
-                                                        </div>
-                                                    @endforeach
-                                                </fieldset>
-                                            @endfor
-                                        </div>
-                                    @endif
-                                </section>
-                            @endif
-
-                            @foreach ($sectionBlocks as $block)
-                                @php($section = $block['section'])
-                                <section
-                                    wire:key="section-{{ $section->id }}"
-                                    x-show="isSectionVisible({{ $section->id }})"
-                                    x-cloak
-                                    class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/20 p-4 space-y-3"
-                                    data-question-section="{{ $section->id }}"
-                                >
-                                    <div>
-                                        <p class="text-xs font-bold text-[var(--text-primary)]">{{ $section->title }}</p>
-                                        @if (filled($section->description))
-                                            <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">{{ $section->description }}</p>
-                                        @endif
-                                    </div>
-
-                                    @foreach ($block['order'] as $field)
-                                        <div x-show="isQuestionVisible({{ $field->id }})" x-cloak>
-                                            @include('livewire.public.partials.question-field', [
-                                                'field' => $field,
-                                                'answerPath' => 'customFieldResponses.' . $field->field_key,
-                                                'idPrefix' => 'order',
-                                            ])
-                                        </div>
-                                    @endforeach
-
-                                    @if ($block['attendee']->isNotEmpty())
-                                        <div class="space-y-3 border-t border-[var(--border-hairline)] pt-3">
-                                            <p class="text-[11px] font-semibold text-[var(--text-secondary)]">Per-ticket Information</p>
-                                            @for ($ticketIndex = 0; $ticketIndex < $maxPerOrder; $ticketIndex++)
-                                                <fieldset wire:key="section-{{ $section->id }}-attendee-{{ $ticketIndex }}" x-show="quantity > {{ $ticketIndex }}" x-cloak class="rounded-xl border border-[var(--border-hairline)] p-3 space-y-3">
-                                                    <legend class="px-1 text-[11px] font-bold text-[var(--text-primary)]">Ticket #{{ $ticketIndex + 1 }}</legend>
-                                                    @foreach ($block['attendee'] as $field)
-                                                        <div x-show="isQuestionVisible({{ $field->id }})" x-cloak>
-                                                            @include('livewire.public.partials.question-field', [
-                                                                'field' => $field,
-                                                                'answerPath' => 'customFieldResponses.' . $field->field_key . '__per_attendee.' . $ticketIndex,
-                                                                'idPrefix' => 'ticket-' . $ticketIndex,
-                                                            ])
-                                                        </div>
-                                                    @endforeach
-                                                </fieldset>
-                                            @endfor
-                                        </div>
-                                    @endif
-                                </section>
-                            @endforeach
+                            <div>
+                                <label for="customerPhone" class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Mobile Phone (MoMo) <span class="text-rose-500">*</span></label>
+                                <input
+                                    id="customerPhone"
+                                    type="tel"
+                                    wire:model="customerPhone"
+                                    autocomplete="tel"
+                                    inputmode="tel"
+                                    maxlength="50"
+                                    class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3.5 py-2.5 text-xs shadow-xs focus:border-[var(--border-focused)] focus:outline-hidden"
+                                    placeholder="0244123456"
+                                    data-contact-field="customerPhone"
+                                />
+                                <p x-show="clientErrorForContact('customerPhone')" x-text="clientErrorForContact('customerPhone')" x-cloak class="mt-1 text-xs text-rose-500" aria-live="polite"></p>
+                                @error('customerPhone') <p class="mt-1 text-xs text-rose-500" data-server-error data-error-step="contact">{{ $message }}</p> @enderror
+                            </div>
                         </div>
-                    @endif
 
-                    <div class="rounded-2xl bg-[var(--bg-subtle)] p-4 border border-[var(--border-hairline)]">
-                        <div class="flex justify-between items-center text-sm font-bold text-[var(--text-primary)]">
-                            <span>Total Payable:</span>
-                            <span>
-                                <span x-show="refreshed" x-cloak class="mr-1 rounded-full bg-[var(--status-warning-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--status-warning)]">Updated</span>
-                                <span data-modal-total x-text="money(totals.gross)"></span>
-                            </span>
-                        </div>
+                        @if ($subdivisions->isNotEmpty())
+                            <div class="rounded-xl border border-[var(--border-hairline)] px-3.5 py-2.5 text-xs bg-[var(--bg-subtle)]/40" data-chosen-zone-venue>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="font-semibold text-[var(--text-secondary)]">{{ $organization->subdivision_label }}</span>
+                                    <button type="button" @click="open = false; $nextTick(() => document.querySelector('[data-zone-venues] input:checked, [data-zone-venues] input')?.focus())" class="text-[11px] font-semibold underline text-[var(--text-secondary)] cursor-pointer">Change</button>
+                                </div>
+                                <p class="font-bold text-[var(--text-primary)] mt-0.5" x-text="zone?.name"></p>
+                                <p class="text-[11px] text-[var(--text-secondary)]">
+                                    <span x-text="zone?.when"></span><span x-show="zone?.place" x-text="' · 📍 ' + zone?.place"></span>
+                                </p>
+                            </div>
+                        @endif
                     </div>
 
-                    <button
-                        type="submit"
-                        class="w-full cursor-pointer rounded-xl bg-[var(--color-primary)] py-3 px-4 text-xs font-semibold text-[var(--color-primary-fg)] shadow-xs hover:opacity-90 transition press-scale disabled:cursor-wait disabled:opacity-70"
-                        :disabled="paying"
-                        :aria-busy="paying"
-                        data-pay
-                    >
-                        <span x-show="! paying">Reserve Seats & Pay with Paystack →</span>
-                        <span x-show="paying" x-cloak>Holding seats & preparing Paystack...</span>
-                    </button>
+                    @if ($formFields->isNotEmpty())
+                        @php
+                            $unsectionedOrder = $orderFormFields->whereNull('event_form_section_id')->values();
+                            $unsectionedAttendee = $attendeeFormFields->whereNull('event_form_section_id')->values();
+                            $sectionBlocks = $formSections->map(function ($section) use ($orderFormFields, $attendeeFormFields) {
+                                return [
+                                    'section' => $section,
+                                    'order' => $orderFormFields->where('event_form_section_id', $section->id)->values(),
+                                    'attendee' => $attendeeFormFields->where('event_form_section_id', $section->id)->values(),
+                                ];
+                            })->filter(fn ($block) => $block['order']->isNotEmpty() || $block['attendee']->isNotEmpty())->values();
+                        @endphp
+
+                        @if ($unsectionedOrder->isNotEmpty() || $unsectionedAttendee->isNotEmpty())
+                            <section
+                                x-show="currentStep().kind === 'unsectioned'"
+                                x-transition.opacity.duration.150ms
+                                x-cloak
+                                class="space-y-4 motion-reduce:transition-none"
+                                data-step="unsectioned"
+                                data-question-section="general"
+                            >
+                                <div>
+                                    <p class="text-xs font-bold text-[var(--text-primary)]">Additional information</p>
+                                    <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">A few quick details for this registration.</p>
+                                </div>
+
+                                @foreach ($unsectionedOrder as $field)
+                                    <div x-show="isQuestionVisible({{ $field->id }})" x-cloak>
+                                        @include('livewire.public.partials.question-field', [
+                                            'field' => $field,
+                                            'answerPath' => 'customFieldResponses.' . $field->field_key,
+                                            'idPrefix' => 'order',
+                                        ])
+                                    </div>
+                                @endforeach
+
+                                @if ($unsectionedAttendee->isNotEmpty())
+                                    <div class="space-y-3 border-t border-[var(--border-hairline)] pt-3">
+                                        <p class="text-[11px] font-semibold text-[var(--text-secondary)]">Per-ticket answers</p>
+                                        @for ($ticketIndex = 0; $ticketIndex < $maxPerOrder; $ticketIndex++)
+                                            <fieldset wire:key="attendee-general-{{ $ticketIndex }}" x-show="quantity > {{ $ticketIndex }}" x-cloak class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/20 p-4 space-y-3">
+                                                <legend class="px-2 text-[11px] font-bold text-[var(--text-primary)]">
+                                                    <span class="inline-flex items-center gap-1.5">
+                                                        <span class="inline-flex size-5 items-center justify-center rounded-full bg-[var(--color-primary)] text-[10px] font-bold text-[var(--color-primary-fg)]">{{ $ticketIndex + 1 }}</span>
+                                                        <span>Attendee {{ $ticketIndex + 1 }}</span>
+                                                        <span class="sr-only">Ticket #{{ $ticketIndex + 1 }}</span>
+                                                    </span>
+                                                </legend>
+                                                @foreach ($unsectionedAttendee as $field)
+                                                    <div x-show="isQuestionVisible({{ $field->id }})" x-cloak>
+                                                        @include('livewire.public.partials.question-field', [
+                                                            'field' => $field,
+                                                            'answerPath' => 'customFieldResponses.' . $field->field_key . '__per_attendee.' . $ticketIndex,
+                                                            'idPrefix' => 'ticket-' . $ticketIndex,
+                                                            'attendeeIndex' => $ticketIndex,
+                                                        ])
+                                                    </div>
+                                                @endforeach
+                                            </fieldset>
+                                        @endfor
+                                    </div>
+                                @endif
+                            </section>
+                        @endif
+
+                        @foreach ($sectionBlocks as $block)
+                            @php($section = $block['section'])
+                            <section
+                                wire:key="section-step-{{ $section->id }}"
+                                x-show="currentStep().kind === 'section' && currentStep().sectionId === {{ $section->id }}"
+                                x-transition.opacity.duration.150ms
+                                x-cloak
+                                class="space-y-4 motion-reduce:transition-none"
+                                data-step="section-{{ $section->id }}"
+                                data-question-section="{{ $section->id }}"
+                            >
+                                <div>
+                                    <p class="text-xs font-bold text-[var(--text-primary)]">{{ $section->title }}</p>
+                                    @if (filled($section->description))
+                                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">{{ $section->description }}</p>
+                                    @endif
+                                </div>
+
+                                @foreach ($block['order'] as $field)
+                                    <div x-show="isQuestionVisible({{ $field->id }})" x-cloak>
+                                        @include('livewire.public.partials.question-field', [
+                                            'field' => $field,
+                                            'answerPath' => 'customFieldResponses.' . $field->field_key,
+                                            'idPrefix' => 'order',
+                                        ])
+                                    </div>
+                                @endforeach
+
+                                @if ($block['attendee']->isNotEmpty())
+                                    <div class="space-y-3 border-t border-[var(--border-hairline)] pt-3">
+                                        <p class="text-[11px] font-semibold text-[var(--text-secondary)]">Per-ticket answers</p>
+                                        @for ($ticketIndex = 0; $ticketIndex < $maxPerOrder; $ticketIndex++)
+                                            <fieldset wire:key="section-{{ $section->id }}-attendee-{{ $ticketIndex }}" x-show="quantity > {{ $ticketIndex }}" x-cloak class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/20 p-4 space-y-3">
+                                                <legend class="px-2 text-[11px] font-bold text-[var(--text-primary)]">
+                                                    <span class="inline-flex items-center gap-1.5">
+                                                        <span class="inline-flex size-5 items-center justify-center rounded-full bg-[var(--color-primary)] text-[10px] font-bold text-[var(--color-primary-fg)]">{{ $ticketIndex + 1 }}</span>
+                                                        <span>Attendee {{ $ticketIndex + 1 }}</span>
+                                                        <span class="sr-only">Ticket #{{ $ticketIndex + 1 }}</span>
+                                                    </span>
+                                                </legend>
+                                                @foreach ($block['attendee'] as $field)
+                                                    <div x-show="isQuestionVisible({{ $field->id }})" x-cloak>
+                                                        @include('livewire.public.partials.question-field', [
+                                                            'field' => $field,
+                                                            'answerPath' => 'customFieldResponses.' . $field->field_key . '__per_attendee.' . $ticketIndex,
+                                                            'idPrefix' => 'ticket-' . $ticketIndex,
+                                                            'attendeeIndex' => $ticketIndex,
+                                                        ])
+                                                    </div>
+                                                @endforeach
+                                            </fieldset>
+                                        @endfor
+                                    </div>
+                                @endif
+                            </section>
+                        @endforeach
+                    @endif
+
+                    <div class="rounded-2xl bg-[var(--bg-subtle)] p-4 border border-[var(--border-hairline)] space-y-3">
+                        <div class="flex items-center justify-between gap-3 text-xs">
+                            <div class="min-w-0">
+                                <p class="font-semibold text-[var(--text-primary)] truncate" x-text="ticket?.name"></p>
+                                <p class="text-[var(--text-secondary)]"><span x-text="quantity"></span> ticket(s)</p>
+                            </div>
+                            <div class="text-right">
+                                <p class="text-[11px] text-[var(--text-secondary)]">Total</p>
+                                <p class="text-sm font-bold text-[var(--text-primary)]">
+                                    <span x-show="refreshed" x-cloak class="mr-1 rounded-full bg-[var(--status-warning-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--status-warning)]">Updated</span>
+                                    <span data-modal-total x-text="money(totals.gross)"></span>
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-2">
+                            <button
+                                type="button"
+                                x-show="stepIndex > 0"
+                                x-cloak
+                                @click="goBack()"
+                                class="inline-flex items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition press-scale cursor-pointer motion-reduce:transition-none"
+                                data-step-back
+                            >
+                                Back
+                            </button>
+
+                            <button
+                                type="button"
+                                x-show="!isLastStep()"
+                                @click="goNext()"
+                                class="ml-auto inline-flex items-center justify-center rounded-xl bg-[var(--color-primary)] px-4 py-2.5 text-xs font-semibold text-[var(--color-primary-fg)] shadow-xs hover:opacity-90 transition press-scale cursor-pointer motion-reduce:transition-none"
+                                data-step-next
+                            >
+                                Continue
+                            </button>
+
+                            <button
+                                type="submit"
+                                x-show="isLastStep()"
+                                class="ml-auto inline-flex items-center justify-center rounded-xl bg-[var(--color-primary)] py-2.5 px-4 text-xs font-semibold text-[var(--color-primary-fg)] shadow-xs hover:opacity-90 transition press-scale disabled:cursor-wait disabled:opacity-70 cursor-pointer motion-reduce:transition-none"
+                                :disabled="paying"
+                                :aria-busy="paying"
+                                data-pay
+                            >
+                                <span x-show="! paying && totals.gross > 0">Reserve Seats & Pay with Paystack →</span>
+                                <span x-show="! paying && totals.gross <= 0" x-cloak>Complete Registration →</span>
+                                <span x-show="paying" x-cloak>Processing...</span>
+                            </button>
+                        </div>
+                    </div>
                 </form>
         </div>
     </div>
-
     <!-- Speaker Bio Modal Drawer -->
     @if ($viewingSpeaker)
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">

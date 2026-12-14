@@ -29,6 +29,7 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use SensitiveParameter;
 use Throwable;
 
 /**
@@ -258,8 +259,12 @@ class OnboardOrganization extends Component
      * @param-out User $admin
      * @param-out string|null $temporaryPassword
      */
-    private function persist(User $actor, ?User &$admin, ?string &$temporaryPassword): Organization
-    {
+    private function persist(
+        User $actor,
+        ?User &$admin,
+        #[SensitiveParameter]
+        ?string &$temporaryPassword,
+    ): Organization {
         $ownPaystack = !$this->paystackUsesPlatform;
 
         $organization = Organization::query()->create([
@@ -375,8 +380,12 @@ class OnboardOrganization extends Component
         }
     }
 
-    private function sendSmsInvitation(Organization $organization, User $admin, ?string $temporaryPassword): void
-    {
+    private function sendSmsInvitation(
+        Organization $organization,
+        User $admin,
+        #[SensitiveParameter]
+        ?string $temporaryPassword,
+    ): void {
         $config = ArkeselConfig::forOrganization(null);
         $client = app(ArkeselClient::class);
 
@@ -391,7 +400,7 @@ class OnboardOrganization extends Component
 
         $result = $client->send($config, $message, [$this->adminPhone]);
 
-        if (!$result->ok) {
+        if (!$result->successful) {
             Log::warning('Onboarding SMS invitation failed.', [
                 'organization_id' => $organization->id,
                 'error' => $result->message,

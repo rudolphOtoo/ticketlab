@@ -31,7 +31,9 @@ class ChangePassword extends Component
 
         $user = Auth::user();
 
-        abort_unless($user instanceof User, 403);
+        if (!$user instanceof User) {
+            abort(403);
+        }
 
         $user->forceFill([
             'password' => $this->password,

@@ -104,27 +104,27 @@ test('checkout shows only sections relevant to the selected ticket tier and clea
     $page->click('Student')->click('[aria-label="More tickets"]')->assertSeeIn('[data-quantity]', '2');
     $page->click('[data-proceed]')->assertVisible('[data-checkout-modal]')->wait(1);
 
+    $page->assertSee('Your details')->assertSee('Step 1 of');
     $page
-        ->assertSee('Phone Number')
-        ->assertSee('School Information')
-        ->assertSee('School Name')
-        ->assertSee('Student ID');
+        ->type('#customerName', 'Ama Mensah')
+        ->type('#customerEmail', 'ama@example.com')
+        ->type('#customerPhone', '0244000000');
+    $page->click('[data-step-next]')->wait(0.3);
+    $page->assertSee('Additional information');
+    expect(visible_question_count($page, 'phone_number'))->toBe(1);
+    $page->type('[data-question-key="phone_number"] input', '0244000000');
+    $page->click('[data-step-next]')->wait(0.3);
+
+    $page->assertSee('School Information')->assertSee('School Name')->assertSee('Student ID');
     $page->assertDontSee('Company Name');
-    expect(visible_question_count($page, 'phone_number'))
-        ->toBe(1)
-        ->and(visible_question_count($page, 'school_name'))
+    expect(visible_question_count($page, 'school_name'))
         ->toBe(1)
         ->and(visible_question_count($page, 'student_id'))
         ->toBe(2)
         ->and(visible_question_count($page, 'company_name'))
         ->toBe(0);
 
-    $page
-        ->type('#customerName', 'Ama Mensah')
-        ->type('#customerEmail', 'ama@example.com')
-        ->type('#customerPhone', '0244000000')
-        ->type('[data-question-key="phone_number"] input', '0244000000')
-        ->type('[data-question-key="school_name"] input', 'Achimota School');
+    $page->type('[data-question-key="school_name"] input', 'Achimota School');
     $page->script(
         "(() => { const inputs = Array.from(document.querySelectorAll('[data-question-key=\"student_id\"] input')).filter((el) => el.closest('[data-question-key]').getClientRects().length > 0); inputs[0].value='STU-1'; inputs[0].dispatchEvent(new Event('input',{bubbles:true})); inputs[0].dispatchEvent(new Event('change',{bubbles:true})); inputs[1].value='STU-2'; inputs[1].dispatchEvent(new Event('input',{bubbles:true})); inputs[1].dispatchEvent(new Event('change',{bubbles:true})); })()",
     );
@@ -132,6 +132,12 @@ test('checkout shows only sections relevant to the selected ticket tier and clea
     $page->click('[aria-label="Close checkout"]')->wait(1);
     $page->click('Patron')->click('[data-proceed]')->assertVisible('[data-checkout-modal]')->wait(1);
 
+    $page->assertSee('Your details');
+    $page->click('[data-step-next]')->wait(0.3);
+    $page->assertSee('Additional information');
+    expect(visible_question_count($page, 'phone_number'))->toBe(1);
+
+    $page->click('[data-step-next]')->wait(0.3);
     $page->assertSee('Patron Information')->assertSee('Company Name');
     $page->assertDontSee('School Name');
     expect(visible_question_count($page, 'school_name'))
@@ -139,12 +145,37 @@ test('checkout shows only sections relevant to the selected ticket tier and clea
         ->and(visible_question_count($page, 'student_id'))
         ->toBe(0)
         ->and(visible_question_count($page, 'company_name'))
-        ->toBe(1)
-        ->and(visible_question_count($page, 'phone_number'))
         ->toBe(1);
 
     $page->type('[data-question-key="company_name"] input', 'Acme Ltd');
     $page->click('[data-pay]')->wait(2);
 
     $page->assertDontSee('The School Name field is required.')->assertDontSee('The Student ID field is required.');
+});
+
+test('checkout wizard blocks advance on invalid current step and allows back navigation', function (): void {
+    $page = visit('/gmsu/convention')->assertNoJavaScriptErrors();
+
+    $page->click('Student')->click('[data-proceed]')->assertVisible('[data-checkout-modal]')->wait(1);
+    $page->assertSee('Step 1 of');
+
+    $page->click('[data-step-next]')->wait(0.3);
+    $page->assertSee('Please enter your full name.');
+    $page->assertSee('Your details');
+
+    $page->type('#customerName', 'Ama Mensah');
+    $page->type('#customerEmail', 'bad-email');
+    $page->type('#customerPhone', '0244000000');
+    $page->click('[data-step-next]')->wait(0.3);
+    $page->assertSee('Please enter a valid email address.');
+
+    $page->script(
+        "document.getElementById('customerEmail').value='ama@example.com'; document.getElementById('customerEmail').dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('customerEmail').dispatchEvent(new Event('change',{bubbles:true}));",
+    );
+    $page->click('[data-step-next]')->wait(0.3);
+    $page->assertDontSee('Please enter a valid email address.');
+    $page->assertSee('Additional information');
+
+    $page->click('[data-step-back]')->wait(0.2);
+    $page->assertSee('Your details');
 });
