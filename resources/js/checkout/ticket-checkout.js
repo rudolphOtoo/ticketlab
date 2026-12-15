@@ -29,6 +29,7 @@ export default function ticketCheckout(config = readConfig()) {
 
         open: false,
         paying: false,
+        registering: false,
         choiceError: '',
         /** Set when the server refused Pay because the page was out of date and sent fresh data. */
         refreshed: false,
@@ -38,6 +39,7 @@ export default function ticketCheckout(config = readConfig()) {
         maxReached: 0,
         clientErrors: {},
         completedFree: false,
+        stepDirection: 'forward',
 
         init() {
             this.$watch('ticketId', () => {
@@ -284,6 +286,7 @@ export default function ticketCheckout(config = readConfig()) {
 
         goBack() {
             if (this.stepIndex > 0) {
+                this.stepDirection = 'backward';
                 this.stepIndex--;
                 this.scrollModalTop();
             }
@@ -295,6 +298,7 @@ export default function ticketCheckout(config = readConfig()) {
             }
 
             if (! this.isLastStep()) {
+                this.stepDirection = 'forward';
                 this.stepIndex++;
                 this.maxReached = Math.max(this.maxReached, this.stepIndex);
                 this.scrollModalTop();
@@ -304,6 +308,7 @@ export default function ticketCheckout(config = readConfig()) {
         goToStep(index) {
             const last = Math.max(0, this.stepCount() - 1);
             const next = Math.max(0, Math.min(index, last));
+            this.stepDirection = next >= this.stepIndex ? 'forward' : 'backward';
             this.stepIndex = next;
             this.maxReached = Math.max(this.maxReached, this.stepIndex);
             this.scrollModalTop();
@@ -316,6 +321,32 @@ export default function ticketCheckout(config = readConfig()) {
                     modal.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
                 }
             });
+        },
+
+        stepTransition() {
+            if (prefersReducedMotion()) {
+                return { 'x-transition.opacity.duration.100ms': true };
+            }
+
+            if (this.stepDirection === 'backward') {
+                return {
+                    'x-transition:enter': 'transition ease-out duration-200',
+                    'x-transition:enter-start': 'opacity-0 -translate-x-3',
+                    'x-transition:enter-end': 'opacity-100 translate-x-0',
+                    'x-transition:leave': 'transition ease-in duration-150 absolute inset-x-0',
+                    'x-transition:leave-start': 'opacity-100 translate-x-0',
+                    'x-transition:leave-end': 'opacity-0 translate-x-3',
+                };
+            }
+
+            return {
+                'x-transition:enter': 'transition ease-out duration-200',
+                'x-transition:enter-start': 'opacity-0 translate-x-3',
+                'x-transition:enter-end': 'opacity-100 translate-x-0',
+                'x-transition:leave': 'transition ease-in duration-150 absolute inset-x-0',
+                'x-transition:leave-start': 'opacity-100 translate-x-0',
+                'x-transition:leave-end': 'opacity-0 -translate-x-3',
+            };
         },
 
         fieldErrorKey(field, index = null) {
@@ -540,7 +571,7 @@ export default function ticketCheckout(config = readConfig()) {
 
         /** The only moment the selection reaches Livewire: deferred properties travel with the startCheckout call. */
         async pay() {
-            if (this.paying) {
+            if (this.paying || this.registering) {
                 return;
             }
 
@@ -573,6 +604,47 @@ export default function ticketCheckout(config = readConfig()) {
             } finally {
                 this.paying = false;
             }
+        },
+
+        async registerWithoutPaying() {
+            if (this.paying || this.registering) {
+                return;
+            }
+
+            this.choiceError = '';
+
+            if (!this.selectable(this.ticket)) {
+                this.choiceError = 'This ticket is no longer available for your choice. Close this form and pick another.';
+
+                return;
+            }
+
+            if (this.totals.gross <= 0) {
+                this.choiceError = 'This registration is free. Use the normal registration button.';
+
+                return;
+            }
+
+            if (! this.validateCurrentStep()) {
+                return;
+            }
+
+            this.registering = true;
+            this.refreshed = false;
+            this.$wire.ticketTypeId = this.ticketId;
+            this.$wire.quantity = this.quantity;
+            this.$wire.subdivisionId = this.zoneId;
+
+            try {
+                await this.$wire.registerWithoutPaying();
+                this.jumpToFirstServerError();
+            } finally {
+                this.registering = false;
+            }
+        },
+
+        async registerPayLater() {
+            return this.registerWithoutPaying();
         },
 
         hasServerOrderErrors() {

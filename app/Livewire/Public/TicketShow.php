@@ -9,16 +9,29 @@ use App\Models\Attendee;
 use App\Models\Event;
 use App\Models\Order;
 use App\Models\Subdivision;
+use App\Models\TicketType;
 use App\Services\Mail\TicketEmailer;
+use App\Services\Payment\OrderFulfillmentService;
+use App\Services\Payment\PaystackCheckout;
+use App\Services\Payment\PaystackCheckoutException;
+use App\Services\Payment\PaystackGateway;
+use App\Services\Payment\PendingOrderService;
 use App\Services\Payment\QrCodeService;
+use App\Services\Reservation\TicketReservationService;
+use App\Services\Reservation\TicketSoldOutException;
 use App\Services\Zones\ZoneAssignment;
 use App\Support\ZoneVenue;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Throwable;
 
 #[Layout('layouts.public')]
 #[Title('Your Ticket Pass')]
@@ -30,6 +43,8 @@ class TicketShow extends Component
     public ?string $zoneMessage = null;
 
     public ?string $resendMessage = null;
+
+    public ?string $paymentMessage = null;
 
     /** "Resend my ticket": at most this many per order per hour, and never twice within RESEND_GAP_SECONDS. */
     public const int RESEND_PER_HOUR = 3;
@@ -92,10 +107,142 @@ class TicketShow extends Component
         $this->resendMessage = 'Sending your ticket again. Check your inbox (and spam folder) in a few minutes.';
     }
 
+    public function payNow(TicketReservationService $reservations, PendingOrderService $pendingOrders): void
+    {
+        $order = Order::query()->with('organization.subdivisions')->findOrFail($this->orderId);
+
+        if ($order->payment_status === OrderStatus::Paid) {
+            $this->paymentMessage = 'This registration is already paid.';
+
+            return;
+        }
+
+        if (
+            $order->payment_status !== OrderStatus::AwaitingPayment
+            && $order->payment_status !== OrderStatus::Pending
+        ) {
+            $this->paymentMessage = 'This registration cannot be paid right now.';
+
+            return;
+        }
+
+        $event = $this->orderEvent($order);
+        $ticketType = $this->orderTicketType($order, $event);
+        $quantity = $this->orderQuantity($order);
+        $subdivision = $order->subdivision_id !== null
+            ? $order->organization->subdivisions->firstWhere('id', $order->subdivision_id)
+            : null;
+
+        if (
+            $ticketType === null
+            || $event === null
+            || $event->salesClosedReason() !== null
+            || !$ticketType->isOnSale()
+        ) {
+            $this->paymentMessage = 'This event is not accepting payments for this registration right now.';
+
+            return;
+        }
+
+        try {
+            $reservation = $reservations->holdOrReuse(
+                $ticketType,
+                $quantity,
+                $this->checkoutSessionId(),
+                $subdivision?->id,
+            );
+            $pending = $pendingOrders->beginPendingPayment($order, $reservation, [
+                'organization_id' => $order->organization_id,
+                'subdivision_id' => $subdivision?->id,
+                'customer_name' => $order->customer_name,
+                'customer_email' => $order->customer_email,
+                'customer_phone' => $order->customer_phone,
+                'gross_amount' => $order->gross_amount,
+                'net_amount' => $order->net_amount,
+                'fee_amount' => $order->fee_amount,
+                'discount_amount' => $order->discount_amount,
+                'original_gross_amount' => $order->original_gross_amount,
+                'offer_id' => $order->offer_id,
+                'currency' => $order->currency,
+                'metadata' => [
+                    ...($order->metadata ?? []),
+                    'reservation_id' => $reservation->getKey(),
+                    'ticket_type_id' => $ticketType->id,
+                    'ticket_type_name' => $ticketType->name,
+                    'quantity' => $reservation->quantity,
+                    'subdivision_id' => $subdivision?->id,
+                    'subdivision_name' => $subdivision?->name,
+                    'registration_mode' => $order->metadata['registration_mode'] ?? 'pay_later',
+                    'payment_started_at' => now()->toIso8601String(),
+                ],
+            ]);
+
+            $session = app(PaystackCheckout::class)->begin($pending, $subdivision, [
+                'ticket_type' => $ticketType->name,
+                'quantity' => $reservation->quantity,
+                'organization_id' => $pending->organization_id,
+                'subdivision' => $subdivision?->name,
+            ]);
+        } catch (TicketSoldOutException|PaystackCheckoutException|InvalidArgumentException $exception) {
+            $this->paymentMessage = $exception->getMessage();
+
+            return;
+        } catch (\Throwable $exception) {
+            Log::error('Pay-later checkout could not start.', [
+                'order_id' => $order->id,
+                'error' => $exception->getMessage(),
+                'exception' => $exception::class,
+            ]);
+            $this->paymentMessage = 'We could not start this payment. Please try again shortly.';
+
+            return;
+        }
+
+        $this->dispatch('open-paystack', accessCode: $session['access_code'], reference: $session['reference']);
+    }
+
+    #[On('payment-completed')]
+    public function paymentCompleted(string $reference): void
+    {
+        $order = Order::findByGatewayReference($reference);
+
+        if ($order === null) {
+            $this->paymentMessage = 'We could not locate that payment.';
+
+            return;
+        }
+
+        try {
+            $paystack = app(PaystackGateway::class);
+            $verification = $paystack->verify($reference, $order->organization);
+            if ($paystack->isSuccessful($verification)) {
+                app(OrderFulfillmentService::class)->fulfill($order, $verification);
+            }
+        } catch (Throwable $exception) {
+            Log::warning('Pay-later Paystack callback verification deferred to webhook', [
+                'order_reference' => $order->reference,
+                'error' => $exception->getMessage(),
+            ]);
+        }
+
+        $this->redirect(route('public.tickets.show', ['order' => $order->reference]), navigate: true);
+    }
+
+    #[On('payment-cancelled')]
+    public function paymentCancelled(): void
+    {
+        $this->paymentMessage = 'Payment cancelled. Your registration is still saved; you can pay when ready.';
+    }
+
     public function render(): View
     {
         $order = Order::query()
-            ->with(['organization', 'attendees.ticketType.event.zones', 'attendees.subdivision', 'subdivision'])
+            ->with([
+                'organization.subdivisions',
+                'attendees.ticketType.event.zones',
+                'attendees.subdivision',
+                'subdivision',
+            ])
             ->findOrFail($this->orderId);
 
         $organization = $order->organization;
@@ -107,7 +254,8 @@ class TicketShow extends Component
             (int) $attendee->id => $qrCode->svg($attendee->qr_code_hash, 240, 1),
         ]);
 
-        $event = $attendees->first()?->ticketType->event;
+        $event = $this->orderEvent($order);
+        $orderTicketType = $this->orderTicketType($order, $event);
 
         $whatsappLinks = [];
         if ($order->payment_status === OrderStatus::Paid && $event !== null) {
@@ -144,11 +292,23 @@ class TicketShow extends Component
             'attendees' => $attendees,
             'qrCodes' => $qrCodes,
             'isPaid' => $order->payment_status === OrderStatus::Paid,
+            'isAwaitingPayment' => $order->payment_status === OrderStatus::AwaitingPayment,
             'venue' => $event === null ? null : ZoneVenue::for($event, $order->subdivision),
             'zoneChoices' => $this->zoneChoices($order, $event),
             'whatsappLinks' => $whatsappLinks,
             'ticketUrl' => route('public.tickets.show', ['order' => $order->reference]),
             'emailStatus' => self::emailStatus($order),
+            'event' => $event,
+            'ticketTypeName' => $orderTicketType !== null
+                ? $orderTicketType->name
+                : (
+                    is_string($order->metadata['ticket_type_name'] ?? null)
+                        ? $order->metadata['ticket_type_name']
+                        : null
+                ),
+            'canPayNow' =>
+                in_array($order->payment_status, [OrderStatus::AwaitingPayment, OrderStatus::Pending], true)
+                    && (float) $order->gross_amount > 0,
         ]);
     }
 
@@ -206,5 +366,62 @@ class TicketShow extends Component
     private static function waitText(int $seconds): string
     {
         return $seconds < 90 ? max(1, $seconds) . ' seconds' : (int) ceil($seconds / 60) . ' minutes';
+    }
+
+    private function orderEvent(Order $order): ?Event
+    {
+        $event = $order->attendees->first()?->ticketType?->event;
+        if ($event !== null) {
+            return $event;
+        }
+
+        $ticketTypeId = $order->metadata['ticket_type_id'] ?? null;
+        if (!is_numeric($ticketTypeId)) {
+            return null;
+        }
+
+        $ticketType = TicketType::query()
+            ->with(['event.zones'])
+            ->find((int) $ticketTypeId);
+        $event = $ticketType?->event;
+        if ($event === null || (int) $event->organization_id !== (int) $order->organization_id) {
+            return null;
+        }
+
+        return $event;
+    }
+
+    private function orderTicketType(Order $order, ?Event $event): ?TicketType
+    {
+        $ticketType = $order->attendees->first()?->ticketType;
+        if ($ticketType !== null) {
+            return $ticketType;
+        }
+
+        $ticketTypeId = $order->metadata['ticket_type_id'] ?? null;
+        if (!is_numeric($ticketTypeId)) {
+            return null;
+        }
+
+        $query = TicketType::query()->whereKey((int) $ticketTypeId);
+        if ($event !== null) {
+            $query->where('event_id', $event->id);
+        }
+
+        return $query->first();
+    }
+
+    private function orderQuantity(Order $order): int
+    {
+        $quantity = $order->metadata['quantity'] ?? $order->attendees->count();
+
+        return max(1, is_numeric($quantity) ? (int) $quantity : 1);
+    }
+
+    private function checkoutSessionId(): string
+    {
+        $sessionId = session()->getId();
+
+        return $sessionId !== '' ? $sessionId : (string) \Illuminate\Support\Str::uuid();
     }
 }

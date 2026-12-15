@@ -1,4 +1,4 @@
-@php($event = $attendees->first()?->ticketType?->event)
+@php($event = $event ?? $attendees->first()?->ticketType?->event)
 
 <div class="ticket-print-root min-h-screen bg-zinc-100 pb-12">
     <header class="ticket-print-brand border-b border-zinc-200 bg-white">
@@ -18,7 +18,7 @@
             </div>
 
             <span class="rounded-full px-3 py-1 text-xs font-semibold {{ $isPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800' }}">
-                {{ $isPaid ? 'Confirmed' : 'Awaiting payment' }}
+                {{ $isPaid ? 'Confirmed' : ($isAwaitingPayment ? 'Registered — Payment Pending' : 'Awaiting payment') }}
             </span>
         </div>
     </header>
@@ -26,7 +26,7 @@
     <main class="ticket-print-main mx-auto max-w-3xl px-4 pt-6 sm:px-6">
         <div class="ticket-pass overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-sm">
             <div class="bg-gradient-to-br from-zinc-900 via-zinc-800 to-emerald-900 px-6 py-8 text-white sm:px-8">
-                <p class="text-xs font-medium uppercase tracking-[0.25em] text-emerald-200">{{ $isPaid ? 'You are in' : 'Payment pending' }}</p>
+                <p class="text-xs font-medium uppercase tracking-[0.25em] text-emerald-200">{{ $isPaid ? 'You are in' : ($isAwaitingPayment ? 'Registration saved' : 'Payment pending') }}</p>
                 <h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">{{ $event?->title ?? 'Event ticket' }}</h1>
                 @if ($event)
                     <p class="mt-2 text-sm text-zinc-300">
@@ -57,10 +57,35 @@
                         <p class="mt-1 text-rose-800">These passes are no longer valid for entry. Keep this page: your order reference is {{ $order->reference }}.</p>
                     </div>
                 @endif
+                @if ($paymentMessage)
+                    <p class="mb-4 rounded-2xl bg-amber-50 p-4 text-sm font-medium text-amber-900" role="status">{{ $paymentMessage }}</p>
+                @endif
+
                 @if (! $isPaid)
                     <div class="rounded-2xl bg-amber-50 p-5 text-sm leading-6 text-amber-900">
-                        <p class="font-semibold">We have not received payment confirmation yet.</p>
-                        <p class="mt-1">If you just completed payment, your pass will appear automatically once Paystack confirms the transaction. You can safely refresh this page.</p>
+                        @if ($isAwaitingPayment)
+                            <p class="font-semibold">Registered — payment pending.</p>
+                            <p class="mt-1">Your registration is saved, but no ticket/QR pass has been issued yet and no seat is reserved until payment is completed.</p>
+                            <dl class="mt-4 grid gap-2 text-sm sm:grid-cols-2">
+                                <div><dt class="text-xs font-medium uppercase tracking-wide text-amber-800">Name</dt><dd class="font-medium">{{ $order->customer_name }}</dd></div>
+                                <div><dt class="text-xs font-medium uppercase tracking-wide text-amber-800">Ticket</dt><dd class="font-medium">{{ $ticketTypeName ?? 'Ticket' }} × {{ (int) ($order->metadata['quantity'] ?? 1) }}</dd></div>
+                                <div><dt class="text-xs font-medium uppercase tracking-wide text-amber-800">Amount due</dt><dd class="font-medium">GHS {{ number_format((float) $order->gross_amount, 2) }}</dd></div>
+                                <div><dt class="text-xs font-medium uppercase tracking-wide text-amber-800">Reference</dt><dd class="font-mono text-xs">{{ $order->reference }}</dd></div>
+                            </dl>
+                            @if ($canPayNow)
+                                <div class="no-print mt-5 flex flex-col gap-2 sm:flex-row">
+                                    <button type="button" wire:click="payNow" wire:loading.attr="disabled" class="cursor-pointer rounded-xl bg-zinc-900 px-4 py-3 text-center text-sm font-semibold text-white transition hover:bg-zinc-700 disabled:opacity-60">
+                                        Pay now
+                                    </button>
+                                    <button type="button" onclick="sharePass()" class="rounded-xl border border-amber-300 bg-white px-4 py-3 text-sm font-semibold text-amber-900 transition hover:bg-amber-100">
+                                        Copy/share registration link
+                                    </button>
+                                </div>
+                            @endif
+                        @else
+                            <p class="font-semibold">We have not received payment confirmation yet.</p>
+                            <p class="mt-1">If you just completed payment, your pass will appear automatically once Paystack confirms the transaction. You can safely refresh this page.</p>
+                        @endif
                     </div>
                 @elseif ($attendees->isEmpty())
                     <div class="rounded-2xl bg-zinc-50 p-5 text-sm text-zinc-600">
@@ -236,6 +261,40 @@
     </main>
 
     <script>
+        window.loadPaystack ??= () => (window.__paystackLoading ??= new Promise((resolve, reject) => {
+            if (typeof PaystackPop !== 'undefined') {
+                resolve();
+                return;
+            }
+
+            const script = document.createElement('script');
+            script.src = 'https://js.paystack.co/v2/inline.js';
+            script.async = true;
+            script.onload = () => resolve();
+            script.onerror = () => {
+                window.__paystackLoading = null;
+                reject(new Error('Paystack could not be loaded.'));
+            };
+            document.head.appendChild(script);
+        }));
+
+        document.addEventListener('livewire:init', () => {
+            Livewire.on('open-paystack', (event) => {
+                const accessCode = event?.accessCode ?? event?.detail?.accessCode;
+                if (! accessCode) {
+                    return;
+                }
+
+                window.loadPaystack()
+                    .then(() => new PaystackPop().resumeTransaction(accessCode, {
+                        onSuccess: (transaction) => Livewire.dispatch('payment-completed', { reference: transaction.reference }),
+                        onCancel: () => Livewire.dispatch('payment-cancelled'),
+                        onError: () => Livewire.dispatch('payment-cancelled'),
+                    }))
+                    .catch(() => Livewire.dispatch('payment-cancelled'));
+            });
+        });
+
         function sharePass() {
             const shareData = {
                 title: {{ \Illuminate\Support\Js::from($event?->title ?? 'My event ticket') }},

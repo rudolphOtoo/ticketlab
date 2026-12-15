@@ -116,15 +116,30 @@ class SendBroadcastSmsChunk implements ShouldQueue
             }
         }
 
-        $claimed = BroadcastDelivery::query()->whereIn('id', $claimedIds)->get();
+        $claimed = BroadcastDelivery::query()
+            ->with(['order:id,reference,gross_amount,currency'])
+            ->whereIn('id', $claimedIds)
+            ->get();
         if ($claimed->isEmpty()) {
             return;
         }
 
-        $groups = $claimed->groupBy(static fn(BroadcastDelivery $delivery): string => MessageTemplate::render(
-            $broadcast->sms_body ?? '',
-            MessageTemplate::valuesForRecipient($broadcast, (string) $delivery->recipient_name),
-        ));
+        $groups = $claimed->groupBy(static function (BroadcastDelivery $delivery) use ($broadcast): string {
+            $order = $delivery->order;
+            $amountDue = $order !== null ? number_format((float) $order->gross_amount, 2) : null;
+            $payLink = $order !== null ? route('public.tickets.show', ['order' => $order->reference]) : null;
+
+            return MessageTemplate::render(
+                $broadcast->sms_body ?? '',
+                MessageTemplate::valuesForRecipient(
+                    $broadcast,
+                    (string) $delivery->recipient_name,
+                    null,
+                    $amountDue,
+                    $payLink,
+                ),
+            );
+        });
 
         $retry = false;
         $processedIds = [];

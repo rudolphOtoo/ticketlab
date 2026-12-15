@@ -69,7 +69,7 @@ class EventReset extends Component
         $event = $this->event($this->eventId);
 
         if ($this->pendingUnpaidCount($event) > 0) {
-            $this->flashError = 'Reset blocked: unpaid pending orders exist for this event.';
+            $this->flashError = 'Reset blocked: unpaid/pending or awaiting-payment registrations exist for this event.';
 
             return;
         }
@@ -235,12 +235,16 @@ class EventReset extends Component
 
         return Order::query()
             ->where('organization_id', $event->organization_id)
-            ->whereIn('payment_status', [OrderStatus::Pending->value, OrderStatus::RequiresReview->value])
+            ->whereIn('payment_status', [
+                OrderStatus::Pending->value,
+                OrderStatus::RequiresReview->value,
+                OrderStatus::AwaitingPayment->value,
+            ])
             ->where(static function ($query) use ($tiers): void {
-                $query->whereHas('attendees', static fn($passes) => $passes->whereIn(
-                    'ticket_type_id',
-                    $tiers,
-                ))->orWhereIn('reservation_id', Reservation::query()->select('id')->whereIn('ticket_type_id', $tiers));
+                $query
+                    ->whereHas('attendees', static fn($passes) => $passes->whereIn('ticket_type_id', $tiers))
+                    ->orWhereIn('reservation_id', Reservation::query()->select('id')->whereIn('ticket_type_id', $tiers))
+                    ->orWhereIn('metadata->ticket_type_id', $tiers->all());
             })
             ->count();
     }

@@ -60,7 +60,10 @@ test('reset blocked by unpaid pending order', function () {
         ->set('exportConfirmed', true)
         ->set('typedTitle', $this->event->title)
         ->call('resetEvent')
-        ->assertSet('flashError', 'Reset blocked: unpaid pending orders exist for this event.');
+        ->assertSet(
+            'flashError',
+            'Reset blocked: unpaid/pending or awaiting-payment registrations exist for this event.',
+        );
 });
 
 test('reset requires export checkbox and typed title', function () {
@@ -147,4 +150,23 @@ test('reset only deletes ledger rows of this event', function () {
 
     expect(SessionLedger::query()->count())->toBe(1);
     expect(SessionLedger::query()->first()->session_name)->toBe('S-' . $otherEvent->id);
+});
+
+test('reset blocked by awaiting payment registration', function () {
+    Order::factory()
+        ->awaitingPayment()
+        ->create([
+            'organization_id' => $this->org->id,
+            'metadata' => ['ticket_type_id' => $this->tier->id, 'quantity' => 1],
+        ]);
+
+    Livewire::test(EventReset::class, ['event' => $this->event->id])
+        ->set('resetAttendees', true)
+        ->set('exportConfirmed', true)
+        ->set('typedTitle', $this->event->title)
+        ->call('resetEvent')
+        ->assertSet(
+            'flashError',
+            'Reset blocked: unpaid/pending or awaiting-payment registrations exist for this event.',
+        );
 });

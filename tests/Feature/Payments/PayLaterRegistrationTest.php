@@ -1,0 +1,117 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\OrderStatus;
+use App\Livewire\Public\EventShow;
+use App\Models\Attendee;
+use App\Models\Event;
+use App\Models\Order;
+use App\Models\Organization;
+use App\Models\Subdivision;
+use App\Models\TicketType;
+use App\Services\Reservation\TicketReservationService;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Livewire\Livewire;
+
+beforeEach(function (): void {
+    $this->org = Organization::factory()->create(['slug' => 'grace', 'subdivision_label' => 'Zone']);
+    $this->zone = payable_zone($this->org, 'Main Hall');
+    $this->event = Event::factory()->create([
+        'organization_id' => $this->org->id,
+        'slug' => 'summit',
+        'status' => 'published',
+    ]);
+    $this->ticket = TicketType::factory()->create([
+        'event_id' => $this->event->id,
+        'name' => 'Regular',
+        'price' => 100,
+        'total_capacity' => 50,
+        'available_quantity' => 50,
+    ]);
+});
+
+test('buyer can register now and pay later without holding seats or issuing tickets', function (): void {
+    Mail::fake();
+    Http::fake();
+
+    Livewire::test(EventShow::class, ['org_slug' => $this->org->slug, 'event_slug' => $this->event->slug])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('subdivisionId', $this->zone->id)
+        ->set('quantity', 2)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->call('registerWithoutPaying')
+        ->assertHasNoErrors()
+        ->assertRedirect(route('public.tickets.show', ['order' => Order::query()->sole()->reference]));
+
+    $order = Order::query()->sole();
+    expect($order->payment_status)
+        ->toBe(OrderStatus::AwaitingPayment)
+        ->and($order->reservation_id)
+        ->toBeNull()
+        ->and((float) $order->gross_amount)
+        ->toBeGreaterThan(0)
+        ->and($order->metadata['registration_mode'] ?? null)
+        ->toBe('pay_later')
+        ->and($order->metadata['quantity'] ?? null)
+        ->toBe(2);
+
+    expect(Attendee::query()->count())->toBe(0);
+    expect(
+        \App\Models\Reservation::query()
+            ->where('ticket_type_id', $this->ticket->id)
+            ->where('status', 'active')
+            ->count(),
+    )
+        ->toBe(0);
+    Http::assertNothingSent();
+    Mail::assertNothingOutgoing();
+});
+
+test('pay later registration rejects free orders', function (): void {
+    $free = TicketType::factory()->create([
+        'event_id' => $this->event->id,
+        'name' => 'Free',
+        'price' => 0,
+        'total_capacity' => 10,
+        'available_quantity' => 10,
+    ]);
+
+    Livewire::test(EventShow::class, ['org_slug' => $this->org->slug, 'event_slug' => $this->event->slug])
+        ->set('ticketTypeId', $free->id)
+        ->set('subdivisionId', $this->zone->id)
+        ->set('quantity', 1)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->call('registerWithoutPaying')
+        ->assertHasErrors(['payment']);
+
+    expect(Order::query()->count())->toBe(0);
+});
+
+test('duplicate pay later submit reuses the same awaiting payment order', function (): void {
+    Mail::fake();
+    Http::fake();
+
+    $component = Livewire::test(EventShow::class, [
+        'org_slug' => $this->org->slug,
+        'event_slug' => $this->event->slug,
+    ])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('subdivisionId', $this->zone->id)
+        ->set('quantity', 2)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->call('registerWithoutPaying')
+        ->assertHasNoErrors();
+
+    $order = Order::query()->sole();
+    $component->call('registerWithoutPaying')->assertHasNoErrors();
+
+    expect(Order::query()->count())->toBe(1)->and(Order::query()->sole()->id)->toBe($order->id);
+});

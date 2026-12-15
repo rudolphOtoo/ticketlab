@@ -9,6 +9,7 @@ use App\Enums\PaymentMethod;
 use App\Models\Concerns\BelongsToOrganization;
 use Carbon\CarbonImmutable;
 use Database\Factories\OrderFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -164,5 +165,19 @@ class Order extends Model
     public function attendees(): HasMany
     {
         return $this->hasMany(Attendee::class);
+    }
+
+    public function isAwaitingPayment(): bool
+    {
+        return $this->payment_status === OrderStatus::AwaitingPayment;
+    }
+
+    /**
+     * @param Builder<self> $query
+     * @return Builder<self>
+     */
+    public function scopeAwaitingPayment(Builder $query): Builder
+    {
+        return $query->where('payment_status', OrderStatus::AwaitingPayment->value);
     }
 }

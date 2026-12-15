@@ -50,4 +50,13 @@ class OrderFactory extends Factory
             'paid_at' => now(),
         ]);
     }
+
+    public function awaitingPayment(): static
+    {
+        return $this->state(fn(): array => [
+            'payment_status' => OrderStatus::AwaitingPayment,
+            'paid_at' => null,
+            'reservation_id' => null,
+        ]);
+    }
 }

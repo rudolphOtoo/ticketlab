@@ -2,10 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Enums\OrderStatus;
+use App\Models\Attendee;
 use App\Models\Event;
 use App\Models\EventFormField;
 use App\Models\EventFormSection;
+use App\Models\Order;
 use App\Models\Organization;
+use App\Models\Reservation;
 use App\Models\TicketType;
 
 beforeEach(function (): void {
@@ -178,4 +182,71 @@ test('checkout wizard blocks advance on invalid current step and allows back nav
 
     $page->click('[data-step-back]')->wait(0.2);
     $page->assertSee('Your details');
+});
+
+test('checkout wizard records direction and disables transforms for reduced motion', function (): void {
+    $page = visit('/gmsu/convention')->assertNoJavaScriptErrors();
+
+    $page->click('Patron')->click('[data-proceed]')->assertVisible('[data-checkout-modal]')->wait(1);
+    $page->type('#customerName', 'Ama Mensah');
+    $page->type('#customerEmail', 'ama@example.com');
+    $page->type('#customerPhone', '0244000000');
+
+    expect($page->script("document.querySelector('form[data-step-direction]').dataset.stepDirection"))->toBe('forward');
+
+    $page->click('[data-step-next]')->wait(0.3);
+    $page->assertSee('Additional information');
+    expect($page->script("document.querySelector('form[data-step-direction]').dataset.stepDirection"))->toBe('forward');
+
+    $page->click('[data-step-back]')->wait(0.2);
+    $page->assertSee('Your details');
+    expect($page->script("document.querySelector('form[data-step-direction]').dataset.stepDirection"))
+        ->toBe('backward');
+
+    $styles = $page->script(
+        "Array.from(document.styleSheets).flatMap((sheet) => { try { return Array.from(sheet.cssRules).map((rule) => rule.cssText); } catch (error) { return []; } }).join('\\n')",
+    );
+
+    expect($styles)
+        ->toContain('[data-step-direction="forward"]')
+        ->toContain('[data-step-direction="backward"]')
+        ->toContain('@media (prefers-reduced-motion: reduce)')
+        ->toContain('transform: none !important');
+});
+
+test('a buyer can save a registration without holding seats or issuing a pass', function (): void {
+    $page = visit('/gmsu/convention')->assertNoJavaScriptErrors();
+
+    $page->click('Student')->click('[data-proceed]')->assertVisible('[data-checkout-modal]')->wait(1);
+    $page->type('#customerName', 'Ama Mensah');
+    $page->type('#customerEmail', 'ama@example.com');
+    $page->type('#customerPhone', '0244000000');
+    $page->click('[data-step-next]')->wait(0.3);
+    $page->assertSee('Additional information');
+    $page->type('[data-question-key="phone_number"] input', '0244000000');
+    $page->click('[data-step-next]')->wait(0.3);
+    $page->assertSee('School Information');
+    $page->type('[data-question-key="school_name"] input', 'Achimota School');
+    $page->script(
+        "(() => { const input = document.querySelector('[data-question-key=\"student_id\"] input'); input.value='STU-1'; input.dispatchEvent(new Event('input',{bubbles:true})); input.dispatchEvent(new Event('change',{bubbles:true})); })()",
+    );
+    $page->assertVisible('[data-register-pay-later]');
+
+    $page->click('[data-register-pay-later]')->wait(2);
+    $page->assertSee('Registered — payment pending.')->assertSee('Pay now')->assertDontSee('Your pass is ready');
+
+    $order = Order::query()->sole();
+
+    expect($order->payment_status)
+        ->toBe(OrderStatus::AwaitingPayment)
+        ->and($order->reservation_id)
+        ->toBeNull()
+        ->and((float) $order->gross_amount)
+        ->toBeGreaterThan(0)
+        ->and($order->metadata['registration_mode'])
+        ->toBe('pay_later')
+        ->and(Reservation::query()->count())
+        ->toBe(0)
+        ->and(Attendee::query()->count())
+        ->toBe(0);
 });

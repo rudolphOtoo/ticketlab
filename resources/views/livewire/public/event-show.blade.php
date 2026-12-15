@@ -633,8 +633,24 @@
                     @enderror
                 @endforeach
 
-                <form @submit.prevent="submit()" @keydown="handleEnter($event)" class="space-y-4" novalidate>
-                    <div x-show="currentStep().kind === 'contact'" x-transition.opacity.duration.150ms class="space-y-4 motion-reduce:transition-none" data-step="contact">
+                <form @submit.prevent="submit()" @keydown="handleEnter($event)" class="space-y-4" novalidate :data-step-direction="stepDirection">
+                    <style>
+                        [data-step-direction="forward"] [data-step-panel].step-enter-start { opacity:0; transform: translateX(0.75rem); }
+                        [data-step-direction="forward"] [data-step-panel].step-enter-end { opacity:1; transform: translateX(0); }
+                        [data-step-direction="forward"] [data-step-panel].step-leave-start { opacity:1; transform: translateX(0); }
+                        [data-step-direction="forward"] [data-step-panel].step-leave-end { opacity:0; transform: translateX(-0.75rem); }
+                        [data-step-direction="backward"] [data-step-panel].step-enter-start { opacity:0; transform: translateX(-0.75rem); }
+                        [data-step-direction="backward"] [data-step-panel].step-enter-end { opacity:1; transform: translateX(0); }
+                        [data-step-direction="backward"] [data-step-panel].step-leave-start { opacity:1; transform: translateX(0); }
+                        [data-step-direction="backward"] [data-step-panel].step-leave-end { opacity:0; transform: translateX(0.75rem); }
+                        @media (prefers-reduced-motion: reduce) {
+                            [data-step-direction] [data-step-panel].step-enter-start,
+                            [data-step-direction] [data-step-panel].step-enter-end,
+                            [data-step-direction] [data-step-panel].step-leave-start,
+                            [data-step-direction] [data-step-panel].step-leave-end { transform:none !important; }
+                        }
+                    </style>
+                    <div x-show="currentStep().kind === 'contact'" x-transition:enter="transition ease-out duration-200" x-transition:enter-start="step-enter-start" x-transition:enter-end="step-enter-end" x-transition:leave="transition ease-in duration-150" x-transition:leave-start="step-leave-start" x-transition:leave-end="step-leave-end" class="space-y-4 motion-reduce:transition-none" data-step="contact" data-step-panel>
                         <div>
                             <label for="customerName" class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Full Name <span class="text-rose-500">*</span></label>
                             <input
@@ -717,11 +733,12 @@
                         @if ($unsectionedOrder->isNotEmpty() || $unsectionedAttendee->isNotEmpty())
                             <section
                                 x-show="currentStep().kind === 'unsectioned'"
-                                x-transition.opacity.duration.150ms
+                                x-transition:enter="transition ease-out duration-200" x-transition:enter-start="step-enter-start" x-transition:enter-end="step-enter-end" x-transition:leave="transition ease-in duration-150" x-transition:leave-start="step-leave-start" x-transition:leave-end="step-leave-end"
                                 x-cloak
                                 class="space-y-4 motion-reduce:transition-none"
                                 data-step="unsectioned"
                                 data-question-section="general"
+                                data-step-panel
                             >
                                 <div>
                                     <p class="text-xs font-bold text-[var(--text-primary)]">Additional information</p>
@@ -772,11 +789,12 @@
                             <section
                                 wire:key="section-step-{{ $section->id }}"
                                 x-show="currentStep().kind === 'section' && currentStep().sectionId === {{ $section->id }}"
-                                x-transition.opacity.duration.150ms
+                                x-transition:enter="transition ease-out duration-200" x-transition:enter-start="step-enter-start" x-transition:enter-end="step-enter-end" x-transition:leave="transition ease-in duration-150" x-transition:leave-start="step-leave-start" x-transition:leave-end="step-leave-end"
                                 x-cloak
                                 class="space-y-4 motion-reduce:transition-none"
                                 data-step="section-{{ $section->id }}"
                                 data-question-section="{{ $section->id }}"
+                                data-step-panel
                             >
                                 <div>
                                     <p class="text-xs font-bold text-[var(--text-primary)]">{{ $section->title }}</p>
@@ -862,18 +880,35 @@
                                 Continue
                             </button>
 
-                            <button
-                                type="submit"
-                                x-show="isLastStep()"
-                                class="ml-auto inline-flex items-center justify-center rounded-xl bg-[var(--color-primary)] py-2.5 px-4 text-xs font-semibold text-[var(--color-primary-fg)] shadow-xs hover:opacity-90 transition press-scale disabled:cursor-wait disabled:opacity-70 cursor-pointer motion-reduce:transition-none"
-                                :disabled="paying"
-                                :aria-busy="paying"
-                                data-pay
-                            >
-                                <span x-show="! paying && totals.gross > 0">Reserve Seats & Pay with Paystack →</span>
-                                <span x-show="! paying && totals.gross <= 0" x-cloak>Complete Registration →</span>
-                                <span x-show="paying" x-cloak>Processing...</span>
-                            </button>
+                            <div x-show="isLastStep()" x-cloak class="ml-auto flex w-full flex-col gap-2 sm:w-auto sm:min-w-[16rem]">
+                                <button
+                                    type="submit"
+                                    class="inline-flex w-full items-center justify-center rounded-xl bg-[var(--color-primary)] py-2.5 px-4 text-xs font-semibold text-[var(--color-primary-fg)] shadow-xs hover:opacity-90 transition press-scale disabled:cursor-wait disabled:opacity-70 cursor-pointer motion-reduce:transition-none"
+                                    :disabled="paying || registering"
+                                    :aria-busy="paying"
+                                    data-pay
+                                >
+                                    <span x-show="! paying && totals.gross > 0">Reserve Seats & Pay with Paystack →</span>
+                                    <span x-show="! paying && totals.gross <= 0" x-cloak>Complete Registration →</span>
+                                    <span x-show="paying" x-cloak>Processing...</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    x-show="totals.gross > 0"
+                                    x-cloak
+                                    @click="registerPayLater()"
+                                    class="inline-flex w-full items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-2.5 px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition press-scale disabled:cursor-wait disabled:opacity-70 cursor-pointer motion-reduce:transition-none"
+                                    :disabled="paying || registering"
+                                    :aria-busy="registering"
+                                    data-register-pay-later
+                                >
+                                    <span x-show="! registering">Register now, pay later</span>
+                                    <span x-show="registering" x-cloak>Saving registration...</span>
+                                </button>
+                                <p x-show="totals.gross > 0" x-cloak class="text-[10px] leading-4 text-[var(--text-secondary)]">
+                                    Pay later saves your registration only. Seats are not reserved and no QR pass/ticket is issued until you complete payment.
+                                </p>
+                            </div>
                         </div>
                     </div>
                 </form>

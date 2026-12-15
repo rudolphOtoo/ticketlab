@@ -32,7 +32,7 @@ use Illuminate\Support\Facades\Bus;
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read Organization $organization
- * @property-read Event $event
+ * @property-read Event|null $event
  * @property-read User|null $sender
  * @property-read Subdivision|null $subdivision
  */
@@ -40,7 +40,7 @@ class Broadcast extends Model
 {
     use BelongsToOrganization;
 
-    public const array AUDIENCES = ['all', 'checked_in', 'pending'];
+    public const array AUDIENCES = ['all', 'checked_in', 'pending', 'unpaid_registered'];
     public const array CHANNELS = ['email', 'sms', 'both'];
 
     protected $fillable = [

@@ -125,10 +125,8 @@ class Attendee extends Model
         if ($answer === null && is_string($fieldKeyOrId)) {
             $needle = mb_strtolower($fieldKeyOrId);
             foreach ($custom as $key => $value) {
-                $metaKey = is_array($value) && is_string($value['key'] ?? null)
-                    ? mb_strtolower((string) $value['key'])
-                    : null;
-                if ($metaKey === $needle || mb_strtolower((string) $key) === $needle) {
+                $metaKey = is_array($value) && is_string($value['key'] ?? null) ? mb_strtolower($value['key']) : null;
+                if ($metaKey === $needle || mb_strtolower($key) === $needle) {
                     $answer = $value;
                     break;
                 }

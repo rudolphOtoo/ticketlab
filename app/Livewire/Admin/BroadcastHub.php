@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Livewire\Admin;
 
+use App\Enums\OrderStatus;
 use App\Livewire\Admin\Concerns\ManagesSmsSettings;
 use App\Models\Attendee;
 use App\Models\AuditLog;
 use App\Models\Broadcast;
 use App\Models\Event;
 use App\Models\EventZone;
+use App\Models\Order;
 use App\Models\Organization;
 use App\Models\Subdivision;
 use App\Models\TicketType;
@@ -153,6 +155,11 @@ class BroadcastHub extends Component
         $this->flashMessage = "Broadcast queued. {$summary}";
     }
 
+    private function isUnpaidRegistrationAudience(): bool
+    {
+        return $this->audience === 'unpaid_registered';
+    }
+
     public function sendTestSms(ArkeselClient $client): void
     {
         $actor = $this->actor();
@@ -231,7 +238,15 @@ class BroadcastHub extends Component
 
     public function appendSmsTag(string $tag): void
     {
-        $allowed = ['{first_name}', '{event_title}', '{zone_name}', '{ticket_code}', '{organization_name}'];
+        $allowed = [
+            '{first_name}',
+            '{event_title}',
+            '{zone_name}',
+            '{ticket_code}',
+            '{amount_due}',
+            '{pay_link}',
+            '{organization_name}',
+        ];
         if (!in_array($tag, $allowed, true)) {
             return;
         }
@@ -247,16 +262,31 @@ class BroadcastHub extends Component
     {
         $sampleName = 'Kwame';
         $sampleTicketCode = 'TCK-8492';
+        $sampleAmountDue = '0.00';
+        $samplePayLink = route('public.events.index');
 
         if ($event !== null) {
-            $sample = $this
-                ->baseRecipientsQuery($actor, $event)
-                ->whereNotNull('name')
-                ->where('name', '!=', '')
-                ->orderBy('id')
-                ->first();
-            if ($sample !== null && trim((string) $sample->name) !== '') {
-                $sampleName = (string) $sample->name;
+            if ($this->isUnpaidRegistrationAudience()) {
+                $sample = $this->unpaidOrdersQuery($actor, $event)->orderBy('id')->first();
+                if ($sample !== null) {
+                    if (trim((string) $sample->customer_name) !== '') {
+                        $sampleName = (string) $sample->customer_name;
+                    }
+                    $sampleAmountDue = number_format((float) $sample->gross_amount, 2);
+                    $samplePayLink = route('public.tickets.show', ['order' => $sample->reference]);
+                } else {
+                    $sampleAmountDue = '150.00';
+                }
+            } else {
+                $sample = $this
+                    ->baseRecipientsQuery($actor, $event)
+                    ->whereNotNull('name')
+                    ->where('name', '!=', '')
+                    ->orderBy('id')
+                    ->first();
+                if ($sample !== null && trim((string) $sample->name) !== '') {
+                    $sampleName = (string) $sample->name;
+                }
             }
         }
 
@@ -281,21 +311,60 @@ class BroadcastHub extends Component
         $broadcast->setRelation('organization', $actor->organization);
         $broadcast->setRelation('subdivision', $zone);
 
-        $eventTitle = $event !== null ? $event->title : 'Your Event';
-        $organizationName = $actor->organization->name ?? 'Your Organization';
-        $name = trim($sampleName);
-        $first = $name !== '' ? explode(' ', $name)[0] : '';
+        return MessageTemplate::valuesForRecipient(
+            $broadcast,
+            $sampleName,
+            $sampleTicketCode,
+            $sampleAmountDue,
+            $samplePayLink,
+        );
+    }
 
-        /** @var array{first_name: string, event_title: string, zone_name: ?string, ticket_code: string, organization_name: string} $values */
-        $values = [
-            'first_name' => $first !== '' ? $first : 'there',
-            'event_title' => $eventTitle,
-            'zone_name' => $zoneName,
-            'ticket_code' => $sampleTicketCode,
-            'organization_name' => $organizationName,
-        ];
+    /**
+     * @return Builder<Order>
+     */
+    private function unpaidOrdersQuery(User $actor, Event $event): Builder
+    {
+        $zoneIds = $this->resolvedTargetZoneIds($actor, $event);
+        $ticketTypeIds = TicketType::query()
+            ->where('event_id', $event->id)
+            ->pluck('id')
+            ->map(static fn($id): int => (int) $id)
+            ->all();
 
-        return $values;
+        return Order::query()
+            ->select([
+                'id',
+                'reference',
+                'customer_name',
+                'customer_email',
+                'customer_phone',
+                'subdivision_id',
+                'metadata',
+                'gross_amount',
+            ])
+            ->where('organization_id', $event->organization_id)
+            ->where('payment_status', OrderStatus::AwaitingPayment->value)
+            ->where(static function (Builder $query) use ($ticketTypeIds): void {
+                $query->whereIn(
+                    'metadata->ticket_type_id',
+                    $ticketTypeIds,
+                )->orWhereIn('reservation_id', function ($sub) use ($ticketTypeIds): void {
+                    $sub->from('reservations')->select('id')->whereIn('ticket_type_id', $ticketTypeIds);
+                });
+            })
+            ->when($this->ticketTypeIds !== [], fn(Builder $query) => $query->whereIn(
+                'metadata->ticket_type_id',
+                $this->ticketTypeIds,
+            ))
+            ->when($actor->subdivision_id !== null, static fn(Builder $query) => $query->where(
+                'subdivision_id',
+                $actor->subdivision_id,
+            ))
+            ->when($actor->subdivision_id === null && $zoneIds !== [], static fn(Builder $query) => $query->whereIn(
+                'subdivision_id',
+                $zoneIds,
+            ));
     }
 
     private function wantsEmail(): bool
@@ -413,6 +482,10 @@ class BroadcastHub extends Component
      */
     private function targetRecipients(User $actor, Event $event): array
     {
+        if ($this->isUnpaidRegistrationAudience()) {
+            return $this->targetUnpaidRegistrationRecipients($actor, $event);
+        }
+
         $rows = $this->baseRecipientsQuery($actor, $event)->get();
         $seenEmails = [];
         $seenPhones = [];
@@ -469,6 +542,79 @@ class BroadcastHub extends Component
                     'phone' => $normalizedPhone,
                     'attendee_id' => (int) $row->id,
                     'order_id' => (int) $row->order_id,
+                ]);
+            }
+        }
+
+        return [
+            'all' => $all,
+            'email' => $email,
+            'sms' => $sms,
+            'smsSkipped' => $smsSkipped,
+            'invalidPhones' => $invalidPhones,
+        ];
+    }
+
+    /**
+     * @return array{all: Collection<int, array{email: string, name: string, phone: ?string, attendee_id: ?int, order_id: ?int}>, email: Collection<int, array{email: string, name: string}>, sms: Collection<int, array{phone: string, name: string, attendee_id: ?int, order_id: ?int}>, smsSkipped: int, invalidPhones: int}
+     */
+    private function targetUnpaidRegistrationRecipients(User $actor, Event $event): array
+    {
+        $rows = $this->unpaidOrdersQuery($actor, $event)->get();
+
+        $seenEmails = [];
+        $seenPhones = [];
+        $all = collect();
+        $email = collect();
+        $sms = collect();
+        $smsSkipped = 0;
+        $invalidPhones = 0;
+
+        foreach ($rows as $row) {
+            $name = trim((string) $row->customer_name) !== '' ? (string) $row->customer_name : 'there';
+            $emailValue = trim((string) $row->customer_email);
+            $normalizedEmail = $emailValue !== '' ? mb_strtolower($emailValue) : null;
+            $phoneValue = trim((string) $row->customer_phone);
+            $normalizedPhone = PhoneNumber::normalize($phoneValue !== '' ? $phoneValue : null);
+
+            $emailIncluded = false;
+            if ($normalizedEmail !== null && !isset($seenEmails[$normalizedEmail])) {
+                $seenEmails[$normalizedEmail] = true;
+                $email->push(['email' => $normalizedEmail, 'name' => $name]);
+                $emailIncluded = true;
+            }
+
+            $smsIncluded = false;
+            if ($this->wantsSms()) {
+                if ($normalizedPhone !== null && PhoneNumber::isValidGhanaMobile($normalizedPhone)) {
+                    if (!isset($seenPhones[$normalizedPhone])) {
+                        $seenPhones[$normalizedPhone] = true;
+                        $sms->push([
+                            'phone' => $normalizedPhone,
+                            'name' => $name,
+                            'attendee_id' => null,
+                            'order_id' => (int) $row->id,
+                            'email' => $normalizedEmail ?? '',
+                        ]);
+                        $smsIncluded = true;
+                    } else {
+                        $smsSkipped++;
+                    }
+                } else {
+                    if ($phoneValue !== '') {
+                        $invalidPhones++;
+                    }
+                    $smsSkipped++;
+                }
+            }
+
+            if ($emailIncluded || $smsIncluded) {
+                $all->push([
+                    'email' => $normalizedEmail ?? '',
+                    'name' => $name,
+                    'phone' => $normalizedPhone,
+                    'attendee_id' => null,
+                    'order_id' => (int) $row->id,
                 ]);
             }
         }
