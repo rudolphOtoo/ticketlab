@@ -80,4 +80,12 @@ class BroadcastDelivery extends Model
     {
         return $this->belongsTo(Broadcast::class);
     }
+
+    /**
+     * @return BelongsTo<Order, $this>
+     */
+    public function order(): BelongsTo
+    {
+        return $this->belongsTo(Order::class);
+    }
 }

@@ -67,6 +67,25 @@ describe('order summary totals', () => {
     });
 });
 
+const makeCheckout = (overrides = {}) => {
+    const component = ticketCheckout({
+        tiers: [{ id: 1, name: 'Regular', price: 10000, onSale: true, status: null, limitedAt: 10, seats: { 0: 20 } }],
+        zones: [],
+        zoneRequired: false,
+        zoneLabel: 'zone',
+        maxPerOrder: 10,
+        fee: { basis: 100, scale: 100, platformFee: 0 },
+        offer: null,
+        questionnaire: { sections: [], fields: [] },
+        initial: { ticketId: 1, quantity: 1, zoneId: null },
+        ...overrides,
+    });
+    component.$root = { querySelector: () => null };
+    component.$wire = { customFieldResponses: {}, customerName: '', customerEmail: '', customerPhone: '' };
+    component.$nextTick = (fn) => fn();
+    return component;
+};
+
 const questionnaire = {
     sections: [
         { id: 10, title: 'School Information', appliesToAll: false, ticketTypeIds: [1] },
@@ -142,5 +161,57 @@ describe('choice cards', () => {
         expect(shouldUseChoiceCards('select', ['A'])).toBe(false);
         expect(shouldUseChoiceCards('select', ['A', 'B', 'C', 'D', 'E'])).toBe(false);
         expect(shouldUseChoiceCards('text', ['A', 'B'])).toBe(false);
+    });
+});
+
+describe('pay later wizard state', () => {
+    it('registerPayLater calls registerWithoutPaying and blocks free totals', async () => {
+        const component = makeCheckout();
+        component.$wire.customerName = 'Ama Mensah';
+        component.$wire.customerEmail = 'ama@example.com';
+        component.$wire.customerPhone = '0244000000';
+        let calls = 0;
+        let shownTotal = null;
+        component.$wire.registerWithoutPaying = async () => {
+            calls += 1;
+            shownTotal = component.$wire.clientTotalPesewas;
+        };
+
+        await component.registerPayLater();
+        expect(calls).toBe(1);
+        expect(shownTotal).toBe(component.totals.gross);
+        expect(component.registering).toBe(false);
+
+        const free = makeCheckout({
+            tiers: [{ id: 1, name: 'Free', price: 0, onSale: true, status: null, limitedAt: 10, seats: { 0: 20 } }],
+        });
+        free.$wire.customerName = 'Ama Mensah';
+        free.$wire.customerEmail = 'ama@example.com';
+        free.$wire.customerPhone = '0244000000';
+        let freeCalls = 0;
+        free.$wire.registerWithoutPaying = async () => { freeCalls += 1; };
+
+        await free.registerPayLater();
+        expect(freeCalls).toBe(0);
+        expect(free.choiceError).toContain('free');
+    });
+
+    it('tracks step direction for motion-safe transitions', () => {
+        const component = makeCheckout({
+            questionnaire: {
+                sections: [{ id: 10, title: 'Health', appliesToAll: true, ticketTypeIds: [] }],
+                fields: [{ id: 1, key: 'notes', label: 'Notes', type: 'text', required: false, placeholder: null, options: [], sectionId: 10, scope: 'order', appliesToAll: true, ticketTypeIds: [] }],
+            },
+        });
+        component.$wire.customerName = 'Ama Mensah';
+        component.$wire.customerEmail = 'ama@example.com';
+        component.$wire.customerPhone = '0244000000';
+        component.open = true;
+        component.goNext();
+        expect(component.stepIndex).toBe(1);
+        expect(component.stepDirection).toBe('forward');
+        component.goBack();
+        expect(component.stepIndex).toBe(0);
+        expect(component.stepDirection).toBe('backward');
     });
 });

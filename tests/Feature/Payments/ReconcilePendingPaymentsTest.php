@@ -9,10 +9,12 @@ use App\Models\Event;
 use App\Models\Order;
 use App\Models\Organization;
 use App\Models\TicketType;
+use App\Services\Payment\OrderFulfillmentException;
 use App\Services\Payment\PaystackGateway;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Livewire\Livewire;
 
 beforeEach(function (): void {
@@ -204,6 +206,231 @@ test('an order Paystack never saw is kept while its seat hold is live, then clos
         ->toBe(OrderStatus::Cancelled)
         ->and($this->tier->fresh()->available_quantity)
         ->toBe(10);
+});
+
+/**
+ * Turn the startup order into a pending pay-later registration with a stale payment attempt and questionnaire answers.
+ */
+function make_pay_later_order(Order $order): Order
+{
+    $order->forceFill([
+        'metadata' => [
+            ...($order->metadata ?? []),
+            'registration_mode' => 'pay_later',
+            'pay_later_fingerprint' => 'fingerprint-abc',
+            'pay_later_requested_at' => now()->subMinutes(20)->format(DATE_ATOM),
+            'reservation_id' => $order->reservation_id,
+            'reservation_expires_at' => $order->reservation?->expires_at?->toIso8601String(),
+            'payment_started_at' => now()->format(DATE_ATOM),
+            'paystack' => [
+                'reference' => $order->reference,
+                'access_code' => 'access_test_123',
+                'attempt' => 1,
+                'initialized_at' => now()->format(DATE_ATOM),
+            ],
+            'questionnaire_answers' => ['shirt_size' => 'M', 'diet' => 'veg'],
+        ],
+    ])->save();
+
+    return $order->refresh();
+}
+
+test('failed, abandoned, and reversed pay-later payments reopen the saved registration once', function (string $paystackStatus): void {
+    $order = make_pay_later_order($this->order);
+    $hold = $order->reservation;
+    $this->travel(11)->minutes();
+    paystack_verifies($order, $paystackStatus);
+
+    $this
+        ->artisan('payments:reconcile-pending', ['--execute' => true])
+        ->expectsOutputToContain('reopened as awaiting_payment, 2 seat(s) released')
+        ->assertSuccessful();
+
+    $order->refresh();
+
+    expect($order->payment_status)
+        ->toBe(OrderStatus::AwaitingPayment)
+        ->and($order->reservation_id)
+        ->toBeNull()
+        ->and($order->customer_name)
+        ->toBe('Ama Mensah')
+        ->and($order->metadata['registration_mode'] ?? null)
+        ->toBe('pay_later')
+        ->and($order->metadata['pay_later_fingerprint'] ?? null)
+        ->toBe('fingerprint-abc')
+        ->and((int) ($order->metadata['ticket_type_id'] ?? 0))
+        ->toBe($this->tier->id)
+        ->and((int) ($order->metadata['quantity'] ?? 0))
+        ->toBe(2)
+        ->and($order->metadata['questionnaire_answers'] ?? null)
+        ->toBe(['shirt_size' => 'M', 'diet' => 'veg'])
+        ->and(array_key_exists('paystack', $order->metadata))
+        ->toBeFalse()
+        ->and(array_key_exists('reservation_id', $order->metadata))
+        ->toBeFalse()
+        ->and(array_key_exists('reservation_expires_at', $order->metadata))
+        ->toBeFalse()
+        ->and(array_key_exists('payment_started_at', $order->metadata))
+        ->toBeFalse()
+        ->and($hold->fresh()->status)
+        ->toBe(ReservationStatus::Released)
+        ->and($this->tier->fresh()->available_quantity)
+        ->toBe(10);
+
+    // A second run ignores the reopened registration and does not restock again.
+    $this->artisan('payments:reconcile-pending', ['--execute' => true])->assertSuccessful();
+
+    expect(verify_calls())
+        ->toBe(1)
+        ->and($this->tier->fresh()->available_quantity)
+        ->toBe(10)
+        ->and($hold->fresh()->status)
+        ->toBe(ReservationStatus::Released);
+})->with(['failed', 'abandoned', 'reversed']);
+
+test('a pay-later registration unknown to Paystack reopens once its seat hold has lapsed', function (): void {
+    $order = make_pay_later_order($this->order);
+    $hold = $order->reservation;
+    Http::fake(['api.paystack.co/transaction/verify/*' => Http::response([
+        'status' => false,
+        'message' => 'Transaction reference not found',
+    ], 404)]);
+
+    $this->travel(16)->minutes();
+
+    $this
+        ->artisan('payments:reconcile-pending', ['--execute' => true])
+        ->expectsOutputToContain('reopened as awaiting_payment, 2 seat(s) released')
+        ->assertSuccessful();
+
+    expect($order->fresh()->payment_status)
+        ->toBe(OrderStatus::AwaitingPayment)
+        ->and($order->fresh()->reservation_id)
+        ->toBeNull()
+        ->and($hold->fresh()->status)
+        ->toBe(ReservationStatus::Released)
+        ->and($this->tier->fresh()->available_quantity)
+        ->toBe(10);
+});
+
+test('the dry run reports that it would reopen a pay-later registration and changes nothing', function (): void {
+    $order = make_pay_later_order($this->order);
+    $hold = $order->reservation;
+    $this->travel(11)->minutes();
+    paystack_verifies($order, 'failed');
+
+    $this
+        ->artisan('payments:reconcile-pending')
+        ->expectsOutputToContain('reopen as awaiting_payment and release seats')
+        ->expectsOutputToContain('Dry run: nothing was changed')
+        ->assertSuccessful();
+
+    $order->refresh();
+
+    expect($order->payment_status)
+        ->toBe(OrderStatus::Pending)
+        ->and($order->reservation_id)
+        ->toBe($hold->id)
+        ->and($order->metadata['paystack']['reference'] ?? null)
+        ->toBe($order->reference)
+        ->and($hold->fresh()->status)
+        ->toBe(ReservationStatus::Active)
+        ->and($this->tier->fresh()->available_quantity)
+        ->toBe(8);
+});
+
+test('a late charge.success after a pay-later revert is held for review and issues no passes', function (): void {
+    $order = make_pay_later_order($this->order);
+    $this->travel(11)->minutes();
+    paystack_verifies($order, 'abandoned');
+
+    $this->artisan('payments:reconcile-pending', ['--execute' => true])->assertSuccessful();
+
+    $reverted = $order->fresh();
+    expect($reverted->payment_status)->toBe(OrderStatus::AwaitingPayment);
+
+    Log::spy();
+    $lateReference = $order->reference;
+
+    expect(function () use ($reverted, $lateReference): void {
+        app(PaystackGateway::class)->handleChargeSuccess([
+            'reference' => $lateReference,
+            'status' => 'success',
+            'amount' => $reverted->gross_pesewas,
+            'currency' => 'GHS',
+            'channel' => 'mobile_money',
+            ...paystack_routing($reverted),
+        ]);
+    })->toThrow(OrderFulfillmentException::class);
+
+    $reverted->refresh();
+
+    expect($reverted->payment_status)
+        ->toBe(OrderStatus::RequiresReview)
+        ->and($reverted->attendees()->count())
+        ->toBe(0)
+        ->and($reverted->metadata['requires_manual_review'] ?? null)
+        ->toBeTrue()
+        ->and($reverted->metadata['payment_reference'] ?? null)
+        ->toBe($lateReference)
+        ->and($this->tier->fresh()->available_quantity)
+        ->toBe(10);
+
+    Log::shouldHaveReceived('critical')
+        ->withArgs(
+            static fn(string $message, array $context): bool => (
+                $message === 'Payment fulfilment was blocked and requires manual review.'
+                && ($context['order_reference'] ?? null) === $order->reference
+                && ($context['payment_reference'] ?? null) === $lateReference
+            ),
+        )
+        ->once();
+});
+
+test('a pay-later order that started a new attempt while reconcile was checking is left as is', function (): void {
+    $order = make_pay_later_order($this->order);
+    $oldHold = $order->reservation;
+    $this->travel(11)->minutes();
+
+    paystack_verifies($order, 'abandoned', before: static function () use ($order): void {
+        $newHold = App\Models\Reservation::factory()->create([
+            'organization_id' => $order->organization_id,
+            'ticket_type_id' => $order->metadata['ticket_type_id'],
+            'subdivision_id' => $order->subdivision_id,
+            'quantity' => 2,
+            'expires_at' => now()->addMinutes(15),
+        ]);
+
+        $order->forceFill([
+            'reservation_id' => $newHold->id,
+            'metadata' => [
+                ...($order->metadata ?? []),
+                'reservation_id' => $newHold->id,
+                'paystack' => [
+                    'reference' => $order->reference . '.2',
+                    'access_code' => 'access_test_456',
+                    'attempt' => 2,
+                ],
+            ],
+        ])->save();
+    });
+
+    $this
+        ->artisan('payments:reconcile-pending', ['--execute' => true])
+        ->expectsOutputToContain('order changed elsewhere')
+        ->assertSuccessful();
+
+    $fresh = $order->fresh();
+
+    expect($fresh->payment_status)
+        ->toBe(OrderStatus::Pending)
+        ->and($fresh->reservation_id)
+        ->not
+        ->toBe($oldHold->id)
+        ->and($fresh->metadata['paystack']['reference'] ?? null)
+        ->toBe($order->reference . '.2')
+        ->and($oldHold->fresh()->status)
+        ->toBe(ReservationStatus::Active);
 });
 
 test('an unreachable Paystack leaves the order for the next run', function (): void {

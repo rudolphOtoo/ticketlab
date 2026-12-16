@@ -35,6 +35,7 @@ class OrderFactory extends Factory
             'gross_amount' => $net,
             'net_amount' => $net,
             'fee_amount' => 0.00,
+            'pay_later_fingerprint' => null,
             'currency' => 'GHS',
             'payment_method' => PaymentMethod::MobileMoney,
             'payment_status' => OrderStatus::Pending,
@@ -48,6 +49,15 @@ class OrderFactory extends Factory
         return $this->state(fn(): array => [
             'payment_status' => OrderStatus::Paid,
             'paid_at' => now(),
+        ]);
+    }
+
+    public function awaitingPayment(): static
+    {
+        return $this->state(fn(): array => [
+            'payment_status' => OrderStatus::AwaitingPayment,
+            'paid_at' => null,
+            'reservation_id' => null,
         ]);
     }
 }

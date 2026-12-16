@@ -28,7 +28,8 @@ use Throwable;
  *  - success: confirmed through exactly the webhook's path (same amount, currency and subaccount checks, same row
  *    lock, idempotent: an order the webhook already settled is left as it is);
  *  - failed / reversed / abandoned, or unknown to Paystack once its seat hold has lapsed: the order is closed and its
- *    seats are released;
+ *    seats are released; a pay-later registration is reopened as awaiting_payment instead, with the stale payment
+ *    attempt and seat hold removed, so the registration and its answers stay saved;
  *  - anything else (still processing) or Paystack unreachable: left for the next run.
  *
  * Oldest first, at most one batch, until the deadline. One order's error is logged and the others continue.
@@ -223,7 +224,11 @@ final class PendingPaymentReconciler
     private function release(Order $order, OrderStatus $outcome): array
     {
         if (!$this->execute) {
-            return ['close as ' . $outcome->value . ' and release seats', 'released'];
+            return (
+                self::isPayLater($order)
+                    ? ['reopen as awaiting_payment and release seats', 'released']
+                    : ['close as ' . $outcome->value . ' and release seats', 'released']
+            );
         }
 
         return DB::transaction(static function () use ($order, $outcome): array {
@@ -242,7 +247,25 @@ final class PendingPaymentReconciler
                 return ['already settled elsewhere, left as is', 'skipped'];
             }
 
-            $locked->forceFill(['payment_status' => $outcome])->save();
+            if (
+                (string) ($locked->reservation_id ?? '') !== (string) ($order->reservation_id ?? '')
+                || $locked->gatewayReference() !== $order->gatewayReference()
+            ) {
+                return ['order changed elsewhere, left as is', 'skipped'];
+            }
+
+            $payLater = self::isPayLater($locked);
+
+            $locked->forceFill([
+                'payment_status' => $payLater ? OrderStatus::AwaitingPayment : $outcome,
+                ...(
+                    $payLater
+                        ? [
+                            'reservation_id' => null,
+                            'metadata' => self::metadataWithoutPaymentAttempt($locked->metadata ?? []),
+                        ] : []
+                ),
+            ])->save();
             $seats = 0;
 
             if ($hold !== null && $hold->status === ReservationStatus::Active) {
@@ -251,15 +274,53 @@ final class PendingPaymentReconciler
                 $seats = (int) $hold->quantity;
             }
 
-            Log::info('Pending order closed by reconciliation.', [
-                'organization_id' => $locked->organization_id,
-                'order_reference' => $locked->reference,
-                'status' => $outcome->value,
-                'seats_released' => $seats,
-            ]);
+            Log::info(
+                $payLater
+                    ? 'Pay-later registration reopened by reconciliation.'
+                    : 'Pending order closed by reconciliation.',
+                [
+                    'organization_id' => $locked->organization_id,
+                    'order_reference' => $locked->reference,
+                    'status' => $locked->payment_status->value,
+                    'seats_released' => $seats,
+                ],
+            );
 
-            return ["closed as {$outcome->value}, {$seats} seat(s) released", 'released'];
+            return [
+                $payLater
+                    ? "reopened as awaiting_payment, {$seats} seat(s) released"
+                    : "closed as {$outcome->value}, {$seats} seat(s) released",
+                'released',
+            ];
         });
+    }
+
+    private static function isPayLater(Order $order): bool
+    {
+        $metadata = is_array($order->metadata) ? $order->metadata : [];
+
+        return (
+            ($metadata['registration_mode'] ?? null) === 'pay_later'
+            || is_string($metadata['pay_later_fingerprint'] ?? null)
+            && $metadata['pay_later_fingerprint'] !== ''
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $metadata
+     *
+     * @return array<string, mixed>
+     */
+    private static function metadataWithoutPaymentAttempt(array $metadata): array
+    {
+        unset(
+            $metadata['paystack'],
+            $metadata['reservation_id'],
+            $metadata['reservation_expires_at'],
+            $metadata['payment_started_at'],
+        );
+
+        return $metadata;
     }
 
     private function holdStillLive(Order $order): bool

@@ -9,6 +9,7 @@ use App\Enums\PaymentMethod;
 use App\Models\Concerns\BelongsToOrganization;
 use Carbon\CarbonImmutable;
 use Database\Factories\OrderFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -30,6 +31,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $fee_amount
  * @property string $currency
  * @property string|null $payout_subaccount_code
+ * @property string|null $pay_later_fingerprint
  * @property PaymentMethod $payment_method
  * @property OrderStatus $payment_status
  * @property CarbonImmutable|null $paid_at
@@ -73,6 +75,7 @@ class Order extends Model
         'discount_amount',
         'original_gross_amount',
         'offer_id',
+        'pay_later_fingerprint',
         'currency',
         'payment_method',
         'payment_status',
@@ -164,5 +167,19 @@ class Order extends Model
     public function attendees(): HasMany
     {
         return $this->hasMany(Attendee::class);
+    }
+
+    public function isAwaitingPayment(): bool
+    {
+        return $this->payment_status === OrderStatus::AwaitingPayment;
+    }
+
+    /**
+     * @param Builder<self> $query
+     * @return Builder<self>
+     */
+    public function scopeAwaitingPayment(Builder $query): Builder
+    {
+        return $query->where('payment_status', OrderStatus::AwaitingPayment->value);
     }
 }

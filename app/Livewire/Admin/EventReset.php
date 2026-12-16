@@ -69,7 +69,7 @@ class EventReset extends Component
         $event = $this->event($this->eventId);
 
         if ($this->pendingUnpaidCount($event) > 0) {
-            $this->flashError = 'Reset blocked: unpaid pending orders exist for this event.';
+            $this->flashError = 'Reset blocked: live unpaid payment attempts exist for this event.';
 
             return;
         }
@@ -133,6 +133,7 @@ class EventReset extends Component
 
                 $deleted = [
                     'orders' => 0,
+                    'awaiting_orders' => 0,
                     'attendees' => 0,
                     'checkins' => 0,
                     'ledger' => 0,
@@ -146,15 +147,22 @@ class EventReset extends Component
                 if ($this->resetOrders) {
                     $orderIds = Order::query()
                         ->where(static function ($query) use ($tierIds): void {
-                            $query->whereHas('attendees', static fn($passes) => $passes->whereIn(
-                                'ticket_type_id',
-                                $tierIds,
-                            ))->orWhereIn('reservation_id', Reservation::query()
-                                ->select('id')
-                                ->whereIn('ticket_type_id', $tierIds));
+                            $query
+                                ->whereHas('attendees', static fn($passes) => $passes->whereIn(
+                                    'ticket_type_id',
+                                    $tierIds,
+                                ))
+                                ->orWhereIn('reservation_id', Reservation::query()
+                                    ->select('id')
+                                    ->whereIn('ticket_type_id', $tierIds))
+                                ->orWhereIn('metadata->ticket_type_id', $tierIds->all());
                         })
                         ->pluck('id');
 
+                    $deleted['awaiting_orders'] = Order::query()
+                        ->whereIn('id', $orderIds)
+                        ->where('payment_status', OrderStatus::AwaitingPayment->value)
+                        ->count();
                     $deleted['attendees'] += Attendee::query()->whereIn('order_id', $orderIds)->delete();
                     $deleted['orders'] = Order::query()->whereIn('id', $orderIds)->delete();
                 }
@@ -217,6 +225,7 @@ class EventReset extends Component
         return view('livewire.admin.event-reset', [
             'event' => $event,
             'pendingUnpaidCount' => $this->pendingUnpaidCount($event),
+            'awaitingPaymentCount' => $this->awaitingPaymentCount($event),
             'activeReservationCount' => $this->activeReservationCount($event),
         ]);
     }
@@ -231,16 +240,32 @@ class EventReset extends Component
 
     private function pendingUnpaidCount(Event $event): int
     {
+        return $this->eventOrderCount($event, [
+            OrderStatus::Pending->value,
+            OrderStatus::RequiresReview->value,
+        ]);
+    }
+
+    private function awaitingPaymentCount(Event $event): int
+    {
+        return $this->eventOrderCount($event, [OrderStatus::AwaitingPayment->value]);
+    }
+
+    /**
+     * @param list<string> $statuses
+     */
+    private function eventOrderCount(Event $event, array $statuses): int
+    {
         $tiers = TicketType::query()->where('event_id', $event->id)->pluck('id');
 
         return Order::query()
             ->where('organization_id', $event->organization_id)
-            ->whereIn('payment_status', [OrderStatus::Pending->value, OrderStatus::RequiresReview->value])
+            ->whereIn('payment_status', $statuses)
             ->where(static function ($query) use ($tiers): void {
-                $query->whereHas('attendees', static fn($passes) => $passes->whereIn(
-                    'ticket_type_id',
-                    $tiers,
-                ))->orWhereIn('reservation_id', Reservation::query()->select('id')->whereIn('ticket_type_id', $tiers));
+                $query
+                    ->whereHas('attendees', static fn($passes) => $passes->whereIn('ticket_type_id', $tiers))
+                    ->orWhereIn('reservation_id', Reservation::query()->select('id')->whereIn('ticket_type_id', $tiers))
+                    ->orWhereIn('metadata->ticket_type_id', $tiers->all());
             })
             ->count();
     }

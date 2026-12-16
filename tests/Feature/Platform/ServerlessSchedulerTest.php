@@ -142,6 +142,7 @@ test('tasks run most important first', function () {
         App\Services\Scheduler\Tasks\ReconcileArkeselDeliveries::class,
         App\Services\Scheduler\Tasks\WorkQueues::class,
         App\Services\Scheduler\Tasks\RecheckPayoutSubaccounts::class,
+        App\Services\Scheduler\Tasks\CleanupStalePayLater::class,
         App\Services\Scheduler\Tasks\CleanUp::class,
     ]);
 

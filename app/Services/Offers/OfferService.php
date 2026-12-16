@@ -10,6 +10,7 @@ use App\Models\OfferRedemption;
 use App\Models\Order;
 use App\Models\Organization;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 
 class OfferService
 {
@@ -122,14 +123,40 @@ class OfferService
     public function redeem(Offer $offer, Order $order, string $customerEmail): void
     {
         DB::transaction(function () use ($offer, $order, $customerEmail): void {
+            $locked = Offer::query()->whereKey($offer->id)->lockForUpdate()->first();
+
+            if ($locked === null || !$locked->isCurrentlyValid()) {
+                throw new InvalidArgumentException('This offer is no longer available.');
+            }
+
+            $already = OfferRedemption::query()
+                ->where('offer_id', $locked->id)
+                ->where('order_id', $order->id)
+                ->exists();
+
+            if ($already) {
+                return;
+            }
+
+            if ($locked->max_uses_per_user !== null) {
+                $used = OfferRedemption::query()
+                    ->where('offer_id', $locked->id)
+                    ->where('customer_email', $customerEmail)
+                    ->count();
+
+                if ($used >= $locked->max_uses_per_user) {
+                    throw new InvalidArgumentException('You have already used this offer.');
+                }
+            }
+
             OfferRedemption::query()->create([
-                'offer_id' => $offer->id,
+                'offer_id' => $locked->id,
                 'order_id' => $order->id,
                 'customer_email' => $customerEmail,
                 'redeemed_at' => now(),
             ]);
 
-            $offer->increment('uses_count');
+            $locked->increment('uses_count');
         });
     }
 }
