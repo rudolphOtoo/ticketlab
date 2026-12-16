@@ -44,3 +44,10 @@ it('respects min order value', function () {
     // net 100 (10000 pesewas) < min 20000 -> no discount
     expect($service->discountedNet(100.0, $offer))->toBe(100.0);
 });
+
+it('treats inactive and maxed offers as not currently valid', function () {
+    expect(new Offer(['is_active' => false])->isCurrentlyValid())
+        ->toBeFalse()
+        ->and(new Offer(['is_active' => true, 'max_uses' => 1, 'uses_count' => 1])->isCurrentlyValid())
+        ->toBeFalse();
+});

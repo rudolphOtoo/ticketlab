@@ -60,7 +60,7 @@ test('reset blocked by unpaid pending order', function () {
         ->set('exportConfirmed', true)
         ->set('typedTitle', $this->event->title)
         ->call('resetEvent')
-        ->assertSet('flashError', 'Reset blocked: unpaid pending orders exist for this event.');
+        ->assertSet('flashError', 'Reset blocked: live unpaid payment attempts exist for this event.');
 });
 
 test('reset requires export checkbox and typed title', function () {
@@ -147,4 +147,84 @@ test('reset only deletes ledger rows of this event', function () {
 
     expect(SessionLedger::query()->count())->toBe(1);
     expect(SessionLedger::query()->first()->session_name)->toBe('S-' . $otherEvent->id);
+});
+
+test('reset deletes awaiting payment orders when Orders and payments is selected', function (): void {
+    $awaiting = Order::factory()
+        ->awaitingPayment()
+        ->create([
+            'organization_id' => $this->org->id,
+            'metadata' => ['ticket_type_id' => $this->tier->id, 'quantity' => 1],
+        ]);
+    $otherEvent = Event::factory()->create(['organization_id' => $this->org->id, 'title' => 'Other']);
+    $otherTier = TicketType::factory()->create(['event_id' => $otherEvent->id]);
+    $otherAwaiting = Order::factory()
+        ->awaitingPayment()
+        ->create([
+            'organization_id' => $this->org->id,
+            'metadata' => ['ticket_type_id' => $otherTier->id, 'quantity' => 1],
+        ]);
+
+    Livewire::test(EventReset::class, ['event' => $this->event->id])
+        ->set('resetOrders', true)
+        ->set('exportConfirmed', true)
+        ->set('typedTitle', $this->event->title)
+        ->call('resetEvent')
+        ->assertSet('flashMessage', 'Reset complete.');
+
+    expect(Order::query()->whereKey($awaiting->id)->exists())
+        ->toBeFalse()
+        ->and(Order::query()->whereKey($otherAwaiting->id)->exists())
+        ->toBeTrue()
+        ->and(AuditLog::query()->where('action', 'event.reset')->firstOrFail()->details['counts']['awaiting_orders'])
+        ->toBe(1);
+});
+
+test('reset leaves awaiting payment orders when Orders and payments is not selected', function (): void {
+    $awaiting = Order::factory()
+        ->awaitingPayment()
+        ->create([
+            'organization_id' => $this->org->id,
+            'metadata' => ['ticket_type_id' => $this->tier->id, 'quantity' => 1],
+        ]);
+
+    Livewire::test(EventReset::class, ['event' => $this->event->id])
+        ->set('resetAttendees', true)
+        ->set('exportConfirmed', true)
+        ->set('typedTitle', $this->event->title)
+        ->call('resetEvent')
+        ->assertSet('flashMessage', 'Reset complete.');
+
+    expect(Order::query()->whereKey($awaiting->id)->exists())->toBeTrue();
+});
+
+test('reset is still blocked by live payment attempts', function (string $status): void {
+    Order::factory()->create([
+        'organization_id' => $this->org->id,
+        'payment_status' => $status,
+        'metadata' => ['ticket_type_id' => $this->tier->id, 'quantity' => 1],
+    ]);
+
+    Livewire::test(EventReset::class, ['event' => $this->event->id])
+        ->set('resetOrders', true)
+        ->set('exportConfirmed', true)
+        ->set('typedTitle', $this->event->title)
+        ->call('resetEvent')
+        ->assertSet('flashError', 'Reset blocked: live unpaid payment attempts exist for this event.');
+})->with(['pending', 'requires_review']);
+
+test('reset is still blocked by an active reservation', function (): void {
+    Reservation::factory()->create([
+        'organization_id' => $this->org->id,
+        'ticket_type_id' => $this->tier->id,
+        'status' => 'active',
+        'expires_at' => now()->addMinutes(10),
+    ]);
+
+    Livewire::test(EventReset::class, ['event' => $this->event->id])
+        ->set('resetReservations', true)
+        ->set('exportConfirmed', true)
+        ->set('typedTitle', $this->event->title)
+        ->call('resetEvent')
+        ->assertSet('flashError', 'Reset blocked: active reservations exist for this event.');
 });

@@ -18,7 +18,7 @@ final readonly class BroadcastDispatcher
     ) {}
 
     /**
-     * @param Collection<int, array{email: string, name: string, phone: ?string, attendee_id: ?int, order_id: ?int}> $recipients
+     * @param Collection<int, array{email: string, name: string, phone: ?string, attendee_id: ?int, order_id: ?int, sms_opted_out?: bool}> $recipients
      * @return array{email: ?\App\Services\Mail\BroadcastSchedule, sms: ?BroadcastSmsPlan}
      */
     public function queue(Broadcast $broadcast, Collection $recipients): array

@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Attendee;
 use App\Models\BroadcastDelivery;
 use App\Models\Organization;
+use App\Services\Sms\SmsOptOutService;
 use App\Support\PhoneNumber;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -163,6 +164,8 @@ class ArkeselWebhookController extends Controller
             return response()->json(['status' => 'ignored']);
         }
 
+        $recorded = app(SmsOptOutService::class)->record($organization?->id, $normalized);
+
         $query = Attendee::query()->whereNotNull('phone');
         if ($organization !== null) {
             $query->where('organization_id', $organization->id);
@@ -187,6 +190,7 @@ class ArkeselWebhookController extends Controller
         Log::info('Arkesel STOP opt-out processed.', [
             'organization_id' => $organization?->id,
             'sender' => $normalized,
+            'opt_out_recorded' => $recorded,
             'attendees_opted_out' => $optedOut,
         ]);
 

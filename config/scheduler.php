@@ -16,6 +16,7 @@ declare(strict_types=1);
  |   ticket_emails        ticket emails still owed (Brevo daily cap respected)
  |   worker               queued jobs: transactional, emails, broadcasts, default
  |   payout_recheck       zones' Paystack subaccounts, about once a day each
+ |   cleanup_pay_later    stale saved pay-later registrations older than the configured TTL
  |   cleanup              expired cache rows, scheduler_runs older than 14 days
  |
  | The run has one deadline, run_budget_seconds. Each task gets min(its budget_seconds, time left - its
@@ -82,6 +83,12 @@ return [
         'overrun_seconds' => 8,
         // A zone is due for a re-check once its last check is older than this.
         'interval_hours' => 20,
+    ],
+
+    'cleanup_pay_later' => [
+        'batch_size' => 500,
+        'time_budget_seconds' => 5,
+        'overrun_seconds' => 2,
     ],
 
     'cleanup' => [

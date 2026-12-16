@@ -80,7 +80,11 @@
                     <option value="all">All ticket holders</option>
                     <option value="pending">Not yet checked in</option>
                     <option value="checked_in">Already checked in</option>
+                    <option value="unpaid_registered">Unpaid registrants (registered, not paid)</option>
                 </select>
+                @if ($audience === 'unpaid_registered')
+                    <p class="mt-1 text-[11px] text-[var(--text-secondary)]">Targets awaiting-payment registrations only. No attendee tickets/QRs exist until payment is completed.</p>
+                @endif
             </div>
 
             <div>
@@ -162,7 +166,7 @@
                         <div class="text-[10px] text-[var(--text-tertiary)]">{{ $smsSummary['encoding'] }} · {{ $smsSummary['length'] }} chars · {{ $smsSummary['segments'] }} segment(s) · {{ $smsSummary['remaining'] }} left</div>
                     </div>
                     <div class="mb-2 flex flex-wrap gap-1">
-                        @foreach (['{first_name}', '{event_title}', '{zone_name}', '{ticket_code}', '{organization_name}'] as $tag)
+                        @foreach (['{first_name}', '{event_title}', '{zone_name}', '{ticket_code}', '{amount_due}', '{pay_link}', '{organization_name}'] as $tag)
                             <button type="button" wire:click="appendSmsTag('{{ $tag }}')" class="cursor-pointer rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[10px] font-medium text-[var(--text-secondary)]">{{ $tag }}</button>
                         @endforeach
                     </div>

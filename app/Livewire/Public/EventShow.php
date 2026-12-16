@@ -237,6 +237,74 @@ class EventShow extends Component
         $this->dispatch('open-paystack', accessCode: $session['access_code'], reference: $session['reference']);
     }
 
+    public function registerWithoutPaying(?PendingOrderService $pendingOrders = null): void
+    {
+        $pendingOrders ??= app(PendingOrderService::class);
+        $event = $this->eventOnSale();
+        $organization = $event->organization;
+        $ticketType = $this->checkoutTicketType($event, (int) ($this->ticketTypeId ?? 0));
+        $formFields = $event
+            ->formFields
+            ->where('is_active', true)
+            ->filter(static fn(EventFormField $field): bool => $field->appliesToTicketType($ticketType->id))
+            ->values();
+        $this->pruneNonApplicableAnswers($event->formFields, $formFields);
+
+        $validated = $this->validate(...$this->payLaterRules($formFields, $organization));
+
+        if ($this->checkoutThrottled()) {
+            $this->addError('payment', 'Too many attempts. Please wait a few minutes and try again.');
+
+            return;
+        }
+
+        $quantity = (int) $validated['quantity'];
+        $subdivision = $this->checkoutSubdivision($organization, $validated['subdivisionId'] ?? null);
+
+        if ($this->pageWasOutOfDate($ticketType, $quantity, $organization)) {
+            return;
+        }
+
+        $orderAttributes = $this->orderAttributesForPayLater(
+            $validated,
+            $ticketType,
+            $subdivision,
+            $quantity,
+            $formFields,
+        );
+
+        if ((float) $orderAttributes['gross_amount'] <= 0.0) {
+            $this->addError('payment', 'This registration is free. Use the normal registration button.');
+
+            return;
+        }
+
+        try {
+            $order = $pendingOrders->persistAwaitingPayment(
+                $organization->id,
+                $event->id,
+                $this->checkoutSessionId(),
+                $orderAttributes,
+            );
+        } catch (InvalidArgumentException $exception) {
+            $this->addError('payment', $exception->getMessage());
+
+            return;
+        } catch (\Throwable $exception) {
+            Log::error('Pay-later registration could not be saved.', [
+                'organization_id' => $this->organizationId,
+                'event_id' => $this->eventId,
+                'error' => $exception->getMessage(),
+                'exception' => $exception::class,
+            ]);
+            $this->addError('payment', 'We could not save this registration. Please try again shortly.');
+
+            return;
+        }
+
+        $this->redirect(route('public.tickets.show', ['order' => $order->reference]), navigate: true);
+    }
+
     #[On('payment-completed')]
     public function paymentCompleted(string $reference): void
     {
@@ -784,6 +852,40 @@ class EventShow extends Component
      */
     private function checkoutRules(Collection $formFields, Organization $organization): array
     {
+        [$baseRules, $messages] = $this->baseCheckoutRules($formFields, $organization);
+
+        return [
+            [
+                ...$baseRules,
+                'clientTotalPesewas' => ['required', 'integer', 'min:0'],
+            ],
+            $messages,
+        ];
+    }
+
+    /**
+     * @param Collection<int, EventFormField> $formFields
+     * @return array{array<string, list<mixed>>, array<string, string>}
+     */
+    private function payLaterRules(Collection $formFields, Organization $organization): array
+    {
+        [$baseRules, $messages] = $this->baseCheckoutRules($formFields, $organization);
+
+        return [
+            [
+                ...$baseRules,
+                'clientTotalPesewas' => ['required', 'integer', 'min:0'],
+            ],
+            $messages,
+        ];
+    }
+
+    /**
+     * @param Collection<int, EventFormField> $formFields
+     * @return array{array<string, list<mixed>>, array<string, string>}
+     */
+    private function baseCheckoutRules(Collection $formFields, Organization $organization): array
+    {
         // Support both formResponses and customFieldResponses conventions
         $useFormResponses = count($this->formResponses) > 0 && count($this->customFieldResponses) === 0;
 
@@ -797,7 +899,6 @@ class EventShow extends Component
             [
                 'ticketTypeId' => ['required', 'integer'],
                 'quantity' => ['required', 'integer', 'min:1', 'max:' . self::MAX_PER_ORDER],
-                'clientTotalPesewas' => ['required', 'integer', 'min:0'],
                 // When the organisation has zones, every order belongs to one: it decides the gate and the payout.
                 'subdivisionId' => [$organization->subdivisions->isNotEmpty() ? 'required' : 'nullable', 'integer'],
                 'customerName' => ['required', 'string', 'max:255'],
@@ -828,6 +929,57 @@ class EventShow extends Component
     ): array {
         // The reservation is resized to the requested quantity, so it is the source of truth here.
         $quantity = $reservation->quantity;
+        $attributes = $this->buildOrderAttributes($validated, $ticketType, $subdivision, $quantity, $formFields);
+
+        $attributes['reservation_id'] = $reservation->getKey();
+        $metadata = is_array($attributes['metadata']) ? $attributes['metadata'] : [];
+        $attributes['metadata'] = [
+            ...$metadata,
+            'reservation_id' => $reservation->getKey(),
+            'reservation_expires_at' => $reservation->expires_at->toIso8601String(),
+        ];
+
+        return $attributes;
+    }
+
+    /**
+     * @param array<string, mixed> $validated
+     * @param Collection<int, EventFormField> $formFields
+     * @return array<string, mixed>
+     */
+    private function orderAttributesForPayLater(
+        array $validated,
+        TicketType $ticketType,
+        ?Subdivision $subdivision,
+        int $quantity,
+        Collection $formFields,
+    ): array {
+        $fingerprint = $this->payLaterFingerprintForCurrentRequest($ticketType, $subdivision, $quantity);
+        $attributes = $this->buildOrderAttributes($validated, $ticketType, $subdivision, $quantity, $formFields);
+        $metadata = is_array($attributes['metadata']) ? $attributes['metadata'] : [];
+        $attributes['pay_later_fingerprint'] = $fingerprint;
+        $attributes['metadata'] = [
+            ...$metadata,
+            'registration_mode' => 'pay_later',
+            'pay_later_requested_at' => now()->toIso8601String(),
+            'pay_later_fingerprint' => $fingerprint,
+        ];
+
+        return $attributes;
+    }
+
+    /**
+     * @param array<string, mixed> $validated
+     * @param Collection<int, EventFormField> $formFields
+     * @return array<string, mixed>
+     */
+    private function buildOrderAttributes(
+        array $validated,
+        TicketType $ticketType,
+        ?Subdivision $subdivision,
+        int $quantity,
+        Collection $formFields,
+    ): array {
         [$customFieldsData, $rawAnswers, $perAttendee] = $this->questionnaireAnswers($formFields, $quantity);
 
         $organization = $ticketType->event->organization;
@@ -846,32 +998,48 @@ class EventShow extends Component
         return [
             'organization_id' => $organization->id,
             'subdivision_id' => $subdivision?->id,
-            'reservation_id' => $reservation->getKey(),
+            'reservation_id' => null,
             'customer_name' => $validated['customerName'],
             'customer_email' => $validated['customerEmail'],
             'customer_phone' => $validated['customerPhone'],
-            'gross_amount' => $breakdown['gross'],
             'net_amount' => $breakdown['net'],
             'fee_amount' => $breakdown['processing_fee'],
+            'gross_amount' => $breakdown['gross'],
             'discount_amount' => $discountAmount,
             'original_gross_amount' => PaystackFeeCalculator::gross($netAmount, $this->platformFee($organization)),
             'offer_id' => $offer?->id,
             'currency' => 'GHS',
             'metadata' => [
-                'reservation_id' => $reservation->getKey(),
                 'ticket_type_id' => $ticketType->id,
                 'ticket_type_name' => $ticketType->name,
                 'quantity' => $quantity,
+                'unit_price' => (float) $ticketType->price,
+                'subdivision_id' => $subdivision?->id,
                 'subdivision_name' => $subdivision?->name,
                 'platform_fee' => $breakdown['platform_fee'],
                 'discount_amount' => $discountAmount,
                 'original_gross' => PaystackFeeCalculator::gross($netAmount, $this->platformFee($organization)),
-                'reservation_expires_at' => $reservation->expires_at->toIso8601String(),
                 'custom_fields' => $customFieldsData,
                 'form_responses' => $rawAnswers,
                 'attendee_custom_fields' => $perAttendee,
             ],
         ];
+    }
+
+    private function payLaterFingerprintForCurrentRequest(
+        TicketType $ticketType,
+        ?Subdivision $subdivision,
+        int $quantity,
+    ): string {
+        return hash('sha256', implode('|', [
+            (string) $this->organizationId,
+            (string) $this->eventId,
+            $this->checkoutSessionId(),
+            mb_strtolower(trim($this->customerEmail)),
+            (string) $ticketType->getKey(),
+            (string) $quantity,
+            (string) ($subdivision?->getKey() ?? ''),
+        ]));
     }
 
     /**
@@ -1154,7 +1322,10 @@ class EventShow extends Component
                 'speakers' => static fn($q) => $q->orderBy('sort_order'),
                 'schedules' => static fn($q) => $q->orderBy('sort_order'),
                 'faqs' => static fn($q) => $q->where('is_published', true)->orderBy('sort_order'),
-                'formFields' => static fn($q) => $q->where('is_active', true)->orderBy('sort_order'),
+                'formFields' => static fn($q) => $q
+                    ->with(['section.ticketTypes', 'ticketTypes'])
+                    ->where('is_active', true)
+                    ->orderBy('sort_order'),
             ]);
         }
 
@@ -1167,7 +1338,10 @@ class EventShow extends Component
                 'speakers' => static fn($q) => $q->orderBy('sort_order'),
                 'schedules' => static fn($q) => $q->orderBy('sort_order'),
                 'faqs' => static fn($q) => $q->where('is_published', true)->orderBy('sort_order'),
-                'formFields' => static fn($q) => $q->where('is_active', true)->orderBy('sort_order'),
+                'formFields' => static fn($q) => $q
+                    ->with(['section.ticketTypes', 'ticketTypes'])
+                    ->where('is_active', true)
+                    ->orderBy('sort_order'),
             ])
             ->findOrFail($this->eventId);
     }

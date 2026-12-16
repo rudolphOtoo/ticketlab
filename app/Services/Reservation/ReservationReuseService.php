@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Reservation;
 
+use App\Enums\OrderStatus;
 use App\Enums\ReservationStatus;
 use App\Models\Event;
+use App\Models\Order;
 use App\Models\Reservation;
 use App\Models\Subdivision;
 use App\Models\TicketType;
@@ -33,6 +35,102 @@ class ReservationReuseService
         return DB::transaction(
             fn(): Reservation => $this->reuseOrCreate($ticketType, $quantity, $sessionId, $subdivisionId),
         );
+    }
+
+    /**
+     * Hold seats for one order. Reuse only this order's live hold, never another order's reservation.
+     */
+    public function holdForOrder(
+        Order $order,
+        TicketType $ticketType,
+        int $quantity,
+        string $sessionId,
+        ?int $subdivisionId,
+    ): Reservation {
+        if ($quantity < 1) {
+            throw new InvalidArgumentException('Reservation quantity must be at least one.');
+        }
+
+        return DB::transaction(
+            fn(): Reservation => $this->reuseOwnOrCreate($order, $ticketType, $quantity, $sessionId, $subdivisionId),
+        );
+    }
+
+    private function reuseOwnOrCreate(
+        Order $order,
+        TicketType $ticketType,
+        int $quantity,
+        string $sessionId,
+        ?int $subdivisionId,
+    ): Reservation {
+        $ticket = TicketType::query()->whereKey($ticketType->getKey())->lockForUpdate()->firstOrFail();
+        $organizationId = $this->organizationId($ticket);
+
+        $this->assertValidSubdivision($subdivisionId, $organizationId);
+
+        $snapshot = Order::query()->select(['id', 'reservation_id'])->whereKey($order->getKey())->first();
+        $snapshotReservationId = $snapshot instanceof Order ? $snapshot->reservation_id : null;
+        $own = $snapshotReservationId === null
+            ? null
+            : Reservation::query()->whereKey($snapshotReservationId)->lockForUpdate()->first();
+        $locked = Order::query()->whereKey($order->getKey())->lockForUpdate()->firstOrFail();
+
+        if (
+            $locked->payment_status !== OrderStatus::AwaitingPayment
+            && $locked->payment_status !== OrderStatus::Pending
+        ) {
+            throw new InvalidArgumentException('This registration cannot be paid right now.');
+        }
+
+        if ((string) ($locked->reservation_id ?? '') !== (string) ($snapshotReservationId ?? '')) {
+            throw new InvalidArgumentException('This registration payment changed. Please try again.');
+        }
+
+        $context = [
+            'ticket' => $ticket,
+            'organization_id' => $organizationId,
+            'session_id' => $sessionId,
+            'subdivision_id' => $subdivisionId,
+        ];
+
+        $available = (int) $ticket->available_quantity;
+
+        if (
+            $own !== null
+            && $own->status === ReservationStatus::Active
+            && $own->expires_at->isFuture()
+            && (int) $own->ticket_type_id === (int) $ticket->getKey()
+            && (int) $own->organization_id === $organizationId
+        ) {
+            if ($available < ($quantity - (int) $own->quantity)) {
+                $available = $this->reclaimExpiredHolds($ticket);
+            }
+
+            $this->assertZoneHasSeats($ticket, $subdivisionId, $quantity, $own);
+
+            return $this->stocks->reuse($own, $context, $quantity, $available);
+        }
+
+        if (
+            $own !== null
+            && $own->status === ReservationStatus::Active
+            && (int) $own->ticket_type_id === (int) $ticket->getKey()
+        ) {
+            $own->update(['status' => ReservationStatus::Expired]);
+            $ticket->restock((int) $own->quantity);
+            $available = (int) $ticket->available_quantity;
+        }
+
+        if ($available < $quantity) {
+            $available = $this->reclaimExpiredHolds($ticket);
+        }
+
+        $this->assertZoneHasSeats($ticket, $subdivisionId, $quantity, null);
+
+        $reservation = $this->stocks->create($context, $quantity, $available);
+        $locked->forceFill(['reservation_id' => $reservation->getKey()])->save();
+
+        return $reservation->refresh();
     }
 
     private function reuseOrCreate(
