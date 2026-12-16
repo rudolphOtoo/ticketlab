@@ -14,6 +14,8 @@ use App\Livewire\Admin\EventRefunds;
 use App\Livewire\Admin\EventReset;
 use App\Livewire\Admin\MarketingStudio;
 use App\Livewire\Admin\OfferingRegister;
+use App\Livewire\Admin\PaidPeople;
+use App\Livewire\Admin\UnpaidPeople;
 use App\Livewire\Admin\OfferManager;
 use App\Livewire\Admin\QueueMonitor;
 use App\Livewire\Admin\SubdivisionManager;
@@ -85,6 +87,12 @@ Route::middleware(['auth', 'subdivision.access'])
 
         // Scoped attendee rosters & CSV export
         Route::get('attendees', AttendeeRoster::class)->name('attendees');
+
+        // Paid buyers tracked for finance and follow-up
+        Route::get('paid-people', PaidPeople::class)->name('paid-people');
+
+        // Unpaid registrations tracked for follow-up
+        Route::get('unpaid-people', UnpaidPeople::class)->name('unpaid-people');
 
         // Self-service ticket category & pricing manager
         Route::get('tickets', TicketManager::class)->name('tickets');

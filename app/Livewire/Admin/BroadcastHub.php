@@ -348,14 +348,14 @@ class BroadcastHub extends Component
             ->where('payment_status', OrderStatus::AwaitingPayment->value)
             ->where(static function (Builder $query) use ($ticketTypeIds): void {
                 $query->whereIn(
-                    'metadata->ticket_type_id',
+                    \Illuminate\Support\Facades\DB::raw("CAST(metadata->>'ticket_type_id' AS INTEGER)"),
                     $ticketTypeIds,
                 )->orWhereIn('reservation_id', function ($sub) use ($ticketTypeIds): void {
                     $sub->from('reservations')->select('id')->whereIn('ticket_type_id', $ticketTypeIds);
                 });
             })
             ->when($this->ticketTypeIds !== [], fn(Builder $query) => $query->whereIn(
-                'metadata->ticket_type_id',
+                \Illuminate\Support\Facades\DB::raw("CAST(metadata->>'ticket_type_id' AS INTEGER)"),
                 $this->ticketTypeIds,
             ))
             ->when($actor->subdivision_id !== null, static fn(Builder $query) => $query->where(
