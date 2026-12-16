@@ -73,13 +73,19 @@ class PaidPeople extends Component
         $totalPaid = (float) Order::query()
             ->where('organization_id', $this->actor()?->organization_id)
             ->where('payment_status', OrderStatus::Paid->value)
-            ->when($this->actor()?->subdivision_id !== null, static fn ($q, $subId) => $q->where('subdivision_id', $subId))
+            ->when($this->actor()?->subdivision_id !== null, static fn($q, $subId) => $q->where(
+                'subdivision_id',
+                $subId,
+            ))
             ->sum('gross_amount');
 
         $paidCount = (int) Order::query()
             ->where('organization_id', $this->actor()?->organization_id)
             ->where('payment_status', OrderStatus::Paid->value)
-            ->when($this->actor()?->subdivision_id !== null, static fn ($q, $subId) => $q->where('subdivision_id', $subId))
+            ->when($this->actor()?->subdivision_id !== null, static fn($q, $subId) => $q->where(
+                'subdivision_id',
+                $subId,
+            ))
             ->count();
 
         return view('livewire.admin.paid-people', [
