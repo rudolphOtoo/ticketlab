@@ -6,6 +6,7 @@ namespace App\Services\Scheduler;
 
 use App\Models\SchedulerRun;
 use App\Services\Scheduler\Tasks\CleanUp;
+use App\Services\Scheduler\Tasks\CleanupStalePayLater;
 use App\Services\Scheduler\Tasks\RecheckPayoutSubaccounts;
 use App\Services\Scheduler\Tasks\ReconcileArkeselDeliveries;
 use App\Services\Scheduler\Tasks\ReconcilePendingPayments;
@@ -42,6 +43,7 @@ final class SchedulerRunner
         ReconcileArkeselDeliveries::class,
         WorkQueues::class,
         RecheckPayoutSubaccounts::class,
+        CleanupStalePayLater::class,
         CleanUp::class,
     ];
 
