@@ -6,8 +6,10 @@ namespace App\Services\Payment;
 
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
+use App\Enums\ReservationStatus;
 use App\Models\Order;
 use App\Models\Reservation;
+use App\Models\TicketType;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -139,6 +141,76 @@ class PendingOrderService
 
             return $locked->refresh();
         });
+    }
+
+    /**
+     * Clear a pending order's stale hold and payment attempt before a fresh attempt starts.
+     * Keep only the attempt number so Paystack gets a new gateway reference.
+     */
+    public function clearStalePendingAttempt(Order $order): Order
+    {
+        return DB::transaction(static function () use ($order): Order {
+            $reservationId = self::reservationId($order);
+            $reservation = $reservationId === null
+                ? null
+                : Reservation::query()->select(['id', 'ticket_type_id'])->find($reservationId);
+            $tier = $reservation === null
+                ? null
+                : TicketType::query()->whereKey($reservation->ticket_type_id)->lockForUpdate()->first();
+            $hold = $reservation === null
+                ? null
+                : Reservation::query()->whereKey($reservation->id)->lockForUpdate()->first();
+            $locked = Order::query()->whereKey($order->getKey())->lockForUpdate()->firstOrFail();
+
+            if ($locked->payment_status !== OrderStatus::Pending) {
+                throw new InvalidArgumentException('This registration cannot be paid right now.');
+            }
+
+            if (
+                (string) (self::reservationId($locked) ?? '') !== (string) ($reservationId ?? '')
+                || $locked->gatewayReference() !== $order->gatewayReference()
+            ) {
+                throw new InvalidArgumentException('This registration payment changed. Please try again.');
+            }
+
+            if ($hold !== null && $hold->status === ReservationStatus::Active) {
+                $hold->update([
+                    'status' => $hold->expires_at->isPast() ? ReservationStatus::Expired : ReservationStatus::Released,
+                ]);
+                $tier?->restock((int) $hold->quantity);
+            }
+
+            $metadata = is_array($locked->metadata) ? $locked->metadata : [];
+            $attempt = is_array($metadata['paystack'] ?? null) ? $metadata['paystack']['attempt'] ?? null : null;
+            unset(
+                $metadata['paystack'],
+                $metadata['reservation_id'],
+                $metadata['reservation_expires_at'],
+                $metadata['payment_started_at'],
+            );
+            if (is_int($attempt) && $attempt > 0) {
+                $metadata['paystack'] = ['attempt' => $attempt];
+            }
+
+            $locked->forceFill([
+                'payment_status' => OrderStatus::AwaitingPayment,
+                'reservation_id' => null,
+                'metadata' => $metadata,
+            ])->save();
+
+            return $locked->refresh();
+        });
+    }
+
+    private static function reservationId(Order $order): ?int
+    {
+        if ($order->reservation_id !== null) {
+            return (int) $order->reservation_id;
+        }
+
+        $metadataReservation = $order->metadata['reservation_id'] ?? null;
+
+        return is_numeric($metadataReservation) ? (int) $metadataReservation : null;
     }
 
     /**

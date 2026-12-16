@@ -82,9 +82,25 @@
                                     </button>
                                 </div>
                             @endif
-                        @else
+                        @elseif ($isPending)
                             <p class="font-semibold">We have not received payment confirmation yet.</p>
                             <p class="mt-1">If you just completed payment, your pass will appear automatically once Paystack confirms the transaction. You can safely refresh this page.</p>
+                            @if ($canPayNow)
+                                <p class="mt-3">If your payment did not complete, use Pay now to check and try again.</p>
+                                <div class="no-print mt-5 flex flex-col gap-2 sm:flex-row">
+                                    <button type="button" wire:click="payNow" wire:loading.attr="disabled" class="cursor-pointer rounded-xl bg-zinc-900 px-4 py-3 text-center text-sm font-semibold text-white transition hover:bg-zinc-700 disabled:opacity-60">
+                                        Pay now
+                                    </button>
+                                </div>
+                            @endif
+                        @else
+                            @if ($order->payment_status === \App\Enums\OrderStatus::RequiresReview)
+                                <p class="font-semibold">We must check your payment before we issue your pass.</p>
+                                <p class="mt-1">The organisers will contact you. You do not need to pay again.</p>
+                            @else
+                                <p class="font-semibold">This registration is closed.</p>
+                                <p class="mt-1">You cannot pay for this registration on this page. Contact the organisers if you need help.</p>
+                            @endif
                         @endif
                     </div>
                 @elseif ($attendees->isEmpty())

@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Livewire\Public;
 
 use App\Enums\OrderStatus;
+use App\Enums\ReservationStatus;
 use App\Models\Attendee;
 use App\Models\Event;
 use App\Models\Order;
+use App\Models\Reservation;
 use App\Models\Subdivision;
 use App\Models\TicketType;
 use App\Services\Mail\TicketEmailer;
@@ -22,6 +24,7 @@ use App\Services\Reservation\TicketSoldOutException;
 use App\Services\Zones\ZoneAssignment;
 use App\Support\ZoneVenue;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -50,6 +53,8 @@ class TicketShow extends Component
     public const int RESEND_PER_HOUR = 3;
 
     public const int RESEND_GAP_SECONDS = 120;
+
+    private const string PAYMENT_PROCESSING_MESSAGE = 'Your payment is still in progress. Do not pay again yet. Wait for Paystack to confirm it.';
 
     public function mount(Order $order): void
     {
@@ -144,8 +149,38 @@ class TicketShow extends Component
             return;
         }
 
+        $reservation = null;
+
+        if ($order->payment_status === OrderStatus::Pending) {
+            $reservation = $this->liveHoldFor($order, $ticketType, $quantity);
+
+            if ($reservation === null) {
+                $verification = $this->verifyStaleAttempt($order);
+
+                if ($verification['outcome'] === 'processing') {
+                    $this->paymentMessage = $verification['message'];
+
+                    return;
+                }
+
+                if ($verification['outcome'] === 'success') {
+                    $this->completeVerifiedPayment($order, $verification['data']);
+
+                    return;
+                }
+
+                try {
+                    $order = $pendingOrders->clearStalePendingAttempt($order);
+                } catch (InvalidArgumentException $exception) {
+                    $this->paymentMessage = $exception->getMessage();
+
+                    return;
+                }
+            }
+        }
+
         try {
-            $reservation = $reservations->holdOrReuse(
+            $reservation ??= $reservations->holdOrReuse(
                 $ticketType,
                 $quantity,
                 $this->checkoutSessionId(),
@@ -198,7 +233,93 @@ class TicketShow extends Component
             return;
         }
 
+        $this->paymentMessage = null;
         $this->dispatch('open-paystack', accessCode: $session['access_code'], reference: $session['reference']);
+    }
+
+    private function liveHoldFor(Order $order, TicketType $ticketType, int $quantity): ?Reservation
+    {
+        if ($order->reservation_id === null) {
+            return null;
+        }
+
+        $hold = Reservation::query()->find($order->reservation_id);
+
+        if (
+            $hold === null
+            || $hold->status !== ReservationStatus::Active
+            || !$hold->expires_at->isFuture()
+            || (int) $hold->organization_id !== (int) $order->organization_id
+            || (int) $hold->ticket_type_id !== (int) $ticketType->id
+            || (int) ($hold->subdivision_id ?? 0) !== (int) ($order->subdivision_id ?? 0)
+            || (int) $hold->quantity !== $quantity
+        ) {
+            return null;
+        }
+
+        return $hold;
+    }
+
+    /**
+     * @return array{outcome: 'success'|'retry'|'processing', message: string|null, data: array<string, mixed>}
+     */
+    private function verifyStaleAttempt(Order $order): array
+    {
+        $reference = $order->gatewayReference();
+
+        try {
+            $data = app(PaystackGateway::class)->verify($reference, $order->organization);
+        } catch (RequestException $exception) {
+            if ($exception->response->status() === 404) {
+                return ['outcome' => 'retry', 'message' => null, 'data' => []];
+            }
+
+            Log::warning('Could not check the previous pay-later payment attempt before retrying.', [
+                'order_reference' => $order->reference,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return ['outcome' => 'processing', 'message' => self::PAYMENT_PROCESSING_MESSAGE, 'data' => []];
+        } catch (Throwable $exception) {
+            Log::warning('Could not check the previous pay-later payment attempt before retrying.', [
+                'order_reference' => $order->reference,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return ['outcome' => 'processing', 'message' => self::PAYMENT_PROCESSING_MESSAGE, 'data' => []];
+        }
+
+        $status = is_string($data['status'] ?? null) ? $data['status'] : 'unknown';
+
+        if ($status === 'success') {
+            return ['outcome' => 'success', 'message' => null, 'data' => $data];
+        }
+
+        if (in_array($status, ['failed', 'abandoned', 'reversed', 'timeout'], true)) {
+            return ['outcome' => 'retry', 'message' => null, 'data' => []];
+        }
+
+        return ['outcome' => 'processing', 'message' => self::PAYMENT_PROCESSING_MESSAGE, 'data' => []];
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function completeVerifiedPayment(Order $order, array $data): void
+    {
+        try {
+            app(OrderFulfillmentService::class)->fulfill($order, $data);
+        } catch (Throwable $exception) {
+            Log::warning('Verified pay-later payment could not be fulfilled immediately.', [
+                'order_reference' => $order->reference,
+                'error' => $exception->getMessage(),
+            ]);
+            $this->paymentMessage = 'We received your payment. We must check it before we issue your pass. Contact the organisers for help.';
+
+            return;
+        }
+
+        $this->redirect(route('public.tickets.show', ['order' => $order->reference]), navigate: true);
     }
 
     #[On('payment-completed')]
@@ -231,7 +352,17 @@ class TicketShow extends Component
     #[On('payment-cancelled')]
     public function paymentCancelled(): void
     {
-        $this->paymentMessage = 'Payment cancelled. Your registration is still saved; you can pay when ready.';
+        $order = Order::query()->findOrFail($this->orderId);
+
+        $this->paymentMessage = match ($order->payment_status) {
+            OrderStatus::Paid => 'Your payment is already confirmed. No further payment is needed.',
+            OrderStatus::RequiresReview
+                => 'We must check your payment before we issue your pass. Contact the organisers for help.',
+            OrderStatus::AwaitingPayment,
+            OrderStatus::Pending,
+                => 'Payment cancelled. Your registration is still saved. You can pay when ready.',
+            default => 'Payment cancelled. This registration is closed and cannot be paid on this page.',
+        };
     }
 
     public function render(): View
@@ -306,9 +437,14 @@ class TicketShow extends Component
                         ? $order->metadata['ticket_type_name']
                         : null
                 ),
+            'isPending' => $order->payment_status === OrderStatus::Pending,
             'canPayNow' =>
                 in_array($order->payment_status, [OrderStatus::AwaitingPayment, OrderStatus::Pending], true)
-                    && (float) $order->gross_amount > 0,
+                    && (float) $order->gross_amount > 0
+                    && $event !== null
+                    && $orderTicketType !== null
+                    && $event->salesClosedReason() === null
+                    && $orderTicketType->isOnSale(),
         ]);
     }
 
