@@ -7,10 +7,15 @@ use App\Enums\ReservationStatus;
 use App\Livewire\Public\TicketShow;
 use App\Models\Attendee;
 use App\Models\Event;
+use App\Models\Offer;
+use App\Models\OfferRedemption;
 use App\Models\Order;
 use App\Models\Organization;
 use App\Models\Reservation;
 use App\Models\TicketType;
+use App\Services\Payment\OrderFulfillmentException;
+use App\Services\Payment\PaystackGateway;
+use App\Services\PaystackFeeCalculator;
 use App\Services\Reservation\TicketReservationService;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -37,6 +42,7 @@ function make_pay_later_ticket_page(): array
         'total_capacity' => 50,
         'available_quantity' => 50,
     ]);
+    $breakdown = PaystackFeeCalculator::breakdown(100.0, 0);
     $order = Order::factory()
         ->awaitingPayment()
         ->create([
@@ -45,14 +51,20 @@ function make_pay_later_ticket_page(): array
             'customer_name' => 'Ama Mensah',
             'customer_email' => 'ama@example.com',
             'customer_phone' => '0244000000',
-            'gross_amount' => 100,
-            'fee_amount' => 0,
-            'net_amount' => 100,
+            'gross_amount' => $breakdown['gross'],
+            'fee_amount' => $breakdown['processing_fee'],
+            'net_amount' => $breakdown['net'],
+            'discount_amount' => 0,
+            'original_gross_amount' => $breakdown['gross'],
             'metadata' => [
                 'ticket_type_id' => $ticket->id,
                 'ticket_type_name' => $ticket->name,
                 'quantity' => 1,
                 'registration_mode' => 'pay_later',
+                'unit_price' => 100,
+                'platform_fee' => 0,
+                'discount_amount' => 0,
+                'original_gross' => $breakdown['gross'],
             ],
         ]);
 
@@ -160,9 +172,10 @@ test('pay now moves awaiting payment order to pending and opens paystack', funct
             'customer_name' => 'Ama Mensah',
             'customer_email' => 'ama@example.com',
             'customer_phone' => '0244000000',
-            'gross_amount' => 100,
-            'fee_amount' => 0,
+            'gross_amount' => PaystackFeeCalculator::gross(100.0),
+            'fee_amount' => PaystackFeeCalculator::breakdown(100.0)['processing_fee'],
             'net_amount' => 100,
+            'original_gross_amount' => PaystackFeeCalculator::gross(100.0),
             'metadata' => [
                 'ticket_type_id' => $ticket->id,
                 'ticket_type_name' => $ticket->name,
@@ -217,9 +230,10 @@ test('paystack callback on ticket page fulfills a pay later order', function ():
             'customer_name' => 'Ama Mensah',
             'customer_email' => 'ama@example.com',
             'customer_phone' => '0244000000',
-            'gross_amount' => 100,
-            'fee_amount' => 0,
+            'gross_amount' => PaystackFeeCalculator::gross(100.0),
+            'fee_amount' => PaystackFeeCalculator::breakdown(100.0)['processing_fee'],
             'net_amount' => 100,
+            'original_gross_amount' => PaystackFeeCalculator::gross(100.0),
             'metadata' => [
                 'ticket_type_id' => $ticket->id,
                 'ticket_type_name' => $ticket->name,
@@ -387,6 +401,7 @@ test('double click with a live hold reuses one Paystack transaction', function (
 test('two pay-later registrations in one session get separate holds and do not change each other', function (): void {
     ['org' => $org, 'zone' => $firstZone, 'ticket' => $ticket, 'order' => $first] = make_pay_later_ticket_page();
     $secondZone = payable_zone($org, 'Second');
+    $secondBreakdown = PaystackFeeCalculator::breakdown(200.0, 0);
     $second = Order::factory()
         ->awaitingPayment()
         ->create([
@@ -395,14 +410,20 @@ test('two pay-later registrations in one session get separate holds and do not c
             'customer_name' => 'Kofi Mensah',
             'customer_email' => 'kofi@example.com',
             'customer_phone' => '0244111111',
-            'gross_amount' => 200,
-            'fee_amount' => 0,
-            'net_amount' => 200,
+            'gross_amount' => $secondBreakdown['gross'],
+            'fee_amount' => $secondBreakdown['processing_fee'],
+            'net_amount' => $secondBreakdown['net'],
+            'discount_amount' => 0,
+            'original_gross_amount' => $secondBreakdown['gross'],
             'metadata' => [
                 'ticket_type_id' => $ticket->id,
                 'ticket_type_name' => $ticket->name,
                 'quantity' => 2,
                 'registration_mode' => 'pay_later',
+                'unit_price' => 100,
+                'platform_fee' => 0,
+                'discount_amount' => 0,
+                'original_gross' => $secondBreakdown['gross'],
             ],
         ]);
     fake_paystack_checkout();
@@ -456,7 +477,7 @@ test('two pay-later registrations in one session get separate holds and do not c
         ->and($initializes[0]['amount'])
         ->toBe($firstGrossPesewas)
         ->and($initializes[1]['amount'])
-        ->toBe(20000);
+        ->toBe(PaystackFeeCalculator::toPesewas($secondBreakdown['gross']));
 });
 
 test('order-owned holds ignore session reuse and reuse only the same order hold', function (): void {
@@ -496,6 +517,174 @@ test('order-owned holds ignore session reuse and reuse only the same order hold'
         ->toBe($secondHold->id)
         ->and($ticket->fresh()->available_quantity)
         ->toBe(47);
+});
+
+test('pay-later price changes require confirmation before opening Paystack', function (float $newPrice): void {
+    ['order' => $order, 'ticket' => $ticket] = make_pay_later_ticket_page();
+    fake_paystack_checkout();
+    $oldGross = (float) $order->gross_amount;
+    $ticket->update(['price' => $newPrice]);
+    $newGross = PaystackFeeCalculator::gross($newPrice, 0);
+    $message = sprintf(
+        'The total changed from GHS %s to GHS %s. Review the new total, then click Pay now again.',
+        number_format($oldGross, 2),
+        number_format($newGross, 2),
+    );
+
+    Livewire::test(TicketShow::class, ['order' => $order])
+        ->call('payNow')
+        ->assertSet('paymentMessage', $message)
+        ->assertNotDispatched('open-paystack');
+
+    $order->refresh();
+
+    expect($order->payment_status)
+        ->toBe(OrderStatus::AwaitingPayment)
+        ->and($order->reservation_id)
+        ->toBeNull()
+        ->and((float) $order->gross_amount)
+        ->toBe($newGross)
+        ->and(paystack_initialize_count())
+        ->toBe(0);
+
+    Livewire::test(TicketShow::class, ['order' => $order->fresh()])
+        ->call('payNow')
+        ->assertSet('paymentMessage', null)
+        ->assertDispatched('open-paystack');
+
+    $request = collect(Http::recorded())
+        ->map(static fn(array $pair) => $pair[0])
+        ->first(static fn(Request $request): bool => str_contains($request->url(), '/transaction/initialize'));
+
+    expect($order->fresh()->payment_status)
+        ->toBe(OrderStatus::Pending)
+        ->and($request['amount'])
+        ->toBe(PaystackFeeCalculator::toPesewas($newGross));
+})->with(['increase' => [120.0], 'decrease' => [80.0]]);
+
+test('an expired, inactive, or maxed pay-later offer is dropped into a new quote for confirmation', function (array $offerChanges): void {
+    ['org' => $org, 'order' => $order, 'ticket' => $ticket] = make_pay_later_ticket_page();
+    $offer = Offer::create([
+        'organization_id' => $org->id,
+        'event_id' => $ticket->event_id,
+        'code' => 'SAVE20',
+        'name' => 'Save 20',
+        'type' => 'percent',
+        'value' => 20,
+        'is_active' => true,
+        'makes_free' => false,
+    ]);
+    $discounted = PaystackFeeCalculator::breakdown(80.0, 0);
+    $originalGross = PaystackFeeCalculator::gross(100.0, 0);
+    $order->forceFill([
+        'offer_id' => $offer->id,
+        'net_amount' => $discounted['net'],
+        'fee_amount' => $discounted['processing_fee'],
+        'gross_amount' => $discounted['gross'],
+        'discount_amount' => 20,
+        'original_gross_amount' => $originalGross,
+        'metadata' => [
+            ...($order->metadata ?? []),
+            'discount_amount' => 20,
+            'original_gross' => $originalGross,
+        ],
+    ])->save();
+    fake_paystack_checkout();
+    $oldGross = (float) $order->gross_amount;
+    $newGross = $originalGross;
+    $offer->update($offerChanges);
+    $message = sprintf(
+        'The total changed from GHS %s to GHS %s. Review the new total, then click Pay now again.',
+        number_format($oldGross, 2),
+        number_format($newGross, 2),
+    );
+
+    Livewire::test(TicketShow::class, ['order' => $order->fresh()])
+        ->call('payNow')
+        ->assertSet('paymentMessage', $message)
+        ->assertNotDispatched('open-paystack');
+
+    $order->refresh();
+
+    expect($order->offer_id)
+        ->toBeNull()
+        ->and((float) $order->gross_amount)
+        ->toBe($newGross)
+        ->and((float) $order->discount_amount)
+        ->toBe(0.0)
+        ->and(paystack_initialize_count())
+        ->toBe(0);
+
+    Livewire::test(TicketShow::class, ['order' => $order->fresh()])->call('payNow')->assertDispatched('open-paystack');
+
+    $request = collect(Http::recorded())
+        ->map(static fn(array $pair) => $pair[0])
+        ->first(static fn(Request $request): bool => str_contains($request->url(), '/transaction/initialize'));
+
+    expect($request['amount'])->toBe(PaystackFeeCalculator::toPesewas($newGross));
+})->with([
+    'inactive' => [['is_active' => false]],
+    'expired' => [['ends_at' => now()->subMinute()]],
+    'maxed' => [['max_uses' => 1, 'uses_count' => 1]],
+]);
+
+test('an offer that becomes invalid before fulfilment flags review without over-redemption', function (): void {
+    Mail::fake();
+    config()->set('sms.enabled', false);
+
+    ['org' => $org, 'order' => $order, 'ticket' => $ticket] = make_pay_later_ticket_page();
+    $offer = Offer::create([
+        'organization_id' => $org->id,
+        'event_id' => $ticket->event_id,
+        'code' => 'SAVE20',
+        'name' => 'Save 20',
+        'type' => 'percent',
+        'value' => 20,
+        'is_active' => true,
+        'max_uses' => 5,
+        'makes_free' => false,
+    ]);
+    $discounted = PaystackFeeCalculator::breakdown(80.0, 0);
+    $originalGross = PaystackFeeCalculator::gross(100.0, 0);
+    $order->forceFill([
+        'offer_id' => $offer->id,
+        'net_amount' => $discounted['net'],
+        'fee_amount' => $discounted['processing_fee'],
+        'gross_amount' => $discounted['gross'],
+        'discount_amount' => 20,
+        'original_gross_amount' => $originalGross,
+        'metadata' => [
+            ...($order->metadata ?? []),
+            'discount_amount' => 20,
+            'original_gross' => $originalGross,
+        ],
+    ])->save();
+    fake_paystack_checkout();
+
+    Livewire::test(TicketShow::class, ['order' => $order->fresh()])->call('payNow')->assertDispatched('open-paystack');
+
+    $order->refresh();
+    $offer->update(['is_active' => false]);
+
+    expect(function () use ($order): void {
+        app(PaystackGateway::class)->handleChargeSuccess([
+            'reference' => $order->gatewayReference(),
+            'status' => 'success',
+            'amount' => $order->gross_pesewas,
+            'currency' => 'GHS',
+            'channel' => 'mobile_money',
+            ...paystack_routing($order),
+        ]);
+    })->toThrow(OrderFulfillmentException::class);
+
+    expect($order->fresh()->payment_status)
+        ->toBe(OrderStatus::RequiresReview)
+        ->and(Attendee::query()->where('order_id', $order->id)->count())
+        ->toBe(0)
+        ->and(OfferRedemption::query()->where('offer_id', $offer->id)->count())
+        ->toBe(0)
+        ->and($offer->fresh()->uses_count)
+        ->toBe(0);
 });
 
 test('pending pay-later page shows payment not confirmed and a Pay now button', function (): void {

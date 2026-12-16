@@ -6,11 +6,16 @@ namespace App\Services\Payment;
 
 use App\Enums\OrderStatus;
 use App\Jobs\SendTicketSms;
+use App\Models\Offer;
+use App\Models\OfferRedemption;
 use App\Models\Order;
+use App\Models\TicketType;
 use App\Services\Mail\TicketEmailer;
+use App\Services\Offers\OfferService;
 use App\Services\Reservation\ReservationFulfilmentService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
 use Throwable;
 
 class OrderFulfillmentService
@@ -21,6 +26,7 @@ class OrderFulfillmentService
         private readonly AttendeeIssuer $attendeeIssuer,
         private readonly PaymentReviewService $paymentReview,
         private readonly PaymentGatewayMetadata $gatewayMetadata,
+        private readonly OfferService $offers,
     ) {}
 
     /**
@@ -68,6 +74,7 @@ class OrderFulfillmentService
                 $this->matcher->assertMatches($order, $payment);
 
                 $metadata = $order->metadata ?? [];
+                $this->redeemOffer($order, $metadata);
                 $fulfilled = $this->reservations->fulfill($order);
                 $paidAt = now();
 
@@ -86,26 +93,6 @@ class OrderFulfillmentService
                 if (!$order->attendees()->exists()) {
                     $this->attendeeIssuer->issue($order, $fulfilled['ticket_type'], $fulfilled['quantity'], $metadata);
                     $passesIssued = true;
-                }
-
-                // Redeem the offer (if any) once the order is paid.
-                if ($order->offer_id !== null) {
-                    $offer = \App\Models\Offer::query()->find($order->offer_id);
-                    if ($offer !== null) {
-                        $already = \App\Models\OfferRedemption::query()
-                            ->where('offer_id', $offer->id)
-                            ->where('order_id', $order->id)
-                            ->exists();
-                        if (!$already) {
-                            \App\Models\OfferRedemption::query()->create([
-                                'offer_id' => $offer->id,
-                                'order_id' => $order->id,
-                                'customer_email' => $order->customer_email,
-                                'redeemed_at' => now(),
-                            ]);
-                            $offer->increment('uses_count');
-                        }
-                    }
                 }
 
                 return $order->refresh()->load('attendees');
@@ -135,6 +122,73 @@ class OrderFulfillmentService
         }
 
         return $fulfilled;
+    }
+
+    /**
+     * @param array<string, mixed> $metadata
+     */
+    private function redeemOffer(Order $order, array $metadata): void
+    {
+        if ($order->offer_id === null) {
+            return;
+        }
+
+        $offer = Offer::query()->whereKey($order->offer_id)->lockForUpdate()->first();
+
+        if ($offer === null) {
+            throw new OrderFulfillmentException('The offer attached to this order no longer exists.');
+        }
+
+        $already = OfferRedemption::query()->where('offer_id', $offer->id)->where('order_id', $order->id)->exists();
+
+        if ($already) {
+            return;
+        }
+
+        if ((int) $offer->organization_id !== (int) $order->organization_id || !$offer->isCurrentlyValid()) {
+            throw new OrderFulfillmentException('The offer attached to this order is no longer valid.');
+        }
+
+        $ticketTypeId = is_numeric($metadata['ticket_type_id'] ?? null) ? (int) $metadata['ticket_type_id'] : null;
+
+        if ($ticketTypeId !== null) {
+            $ticketType = TicketType::query()->find($ticketTypeId);
+
+            if (
+                $ticketType === null
+                || $offer->event_id !== null && (int) $offer->event_id !== (int) $ticketType->event_id
+            ) {
+                throw new OrderFulfillmentException(
+                    'The offer attached to this order no longer applies to this ticket.',
+                );
+            }
+        }
+
+        if ($offer->max_uses_per_user !== null) {
+            $used = OfferRedemption::query()
+                ->where('offer_id', $offer->id)
+                ->where('customer_email', $order->customer_email)
+                ->count();
+
+            if ($used >= $offer->max_uses_per_user) {
+                throw new OrderFulfillmentException('The offer attached to this order reached its per-customer limit.');
+            }
+        }
+
+        $quantity = max(1, is_numeric($metadata['quantity'] ?? null) ? (int) $metadata['quantity'] : 1);
+        $unitPrice = is_numeric($metadata['unit_price'] ?? null) ? (float) $metadata['unit_price'] : null;
+        $baseNet = round(($unitPrice ?? (float) $order->net_amount) * $quantity, precision: 2);
+        $reason = $this->offers->inapplicableReason($offer, $baseNet, $ticketTypeId !== null ? [$ticketTypeId] : []);
+
+        if ($reason !== null) {
+            throw new OrderFulfillmentException($reason);
+        }
+
+        try {
+            $this->offers->redeem($offer, $order, $order->customer_email);
+        } catch (InvalidArgumentException $exception) {
+            throw new OrderFulfillmentException($exception->getMessage());
+        }
     }
 
     /**

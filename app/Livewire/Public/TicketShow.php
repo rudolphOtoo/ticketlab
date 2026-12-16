@@ -14,6 +14,7 @@ use App\Models\Subdivision;
 use App\Models\TicketType;
 use App\Services\Mail\TicketEmailer;
 use App\Services\Payment\OrderFulfillmentService;
+use App\Services\Payment\OrderPricingService;
 use App\Services\Payment\PaystackCheckout;
 use App\Services\Payment\PaystackCheckoutException;
 use App\Services\Payment\PaystackGateway;
@@ -112,8 +113,11 @@ class TicketShow extends Component
         $this->resendMessage = 'Sending your ticket again. Check your inbox (and spam folder) in a few minutes.';
     }
 
-    public function payNow(TicketReservationService $reservations, PendingOrderService $pendingOrders): void
-    {
+    public function payNow(
+        TicketReservationService $reservations,
+        PendingOrderService $pendingOrders,
+        OrderPricingService $pricing,
+    ): void {
         $order = Order::query()->with('organization.subdivisions')->findOrFail($this->orderId);
 
         if ($order->payment_status === OrderStatus::Paid) {
@@ -145,6 +149,18 @@ class TicketShow extends Component
             || !$ticketType->isOnSale()
         ) {
             $this->paymentMessage = 'This event is not accepting payments for this registration right now.';
+
+            return;
+        }
+
+        $quote = $pricing->revalidatePayLaterOrder($order, $ticketType, $order->organization, $quantity);
+
+        if ($quote['changed']) {
+            $this->paymentMessage = sprintf(
+                'The total changed from GHS %s to GHS %s. Review the new total, then click Pay now again.',
+                number_format($quote['old_gross_amount'], 2),
+                number_format($quote['gross_amount'], 2),
+            );
 
             return;
         }
