@@ -479,7 +479,7 @@ class BroadcastHub extends Component
     }
 
     /**
-     * @return array{all: Collection<int, array{email: string, name: string, phone: ?string, attendee_id: ?int, order_id: ?int, sms_opted_out: bool}>, email: Collection<int, array{email: string, name: string}>, sms: Collection<int, array{phone: string, name: string, attendee_id: ?int, order_id: ?int}>, smsSkipped: int, invalidPhones: int}
+     * @return array{all: Collection<int, array{email: string, name: string, phone: ?string, attendee_id: ?int, order_id: ?int, sms_opted_out?: bool}>, email: Collection<int, array{email: string, name: string}>, sms: Collection<int, array{phone: string, name: string, attendee_id: ?int, order_id: ?int}>, smsSkipped: int, invalidPhones: int}
      */
     private function targetRecipients(User $actor, Event $event): array
     {
@@ -560,7 +560,7 @@ class BroadcastHub extends Component
     }
 
     /**
-     * @return array{all: Collection<int, array{email: string, name: string, phone: ?string, attendee_id: ?int, order_id: ?int, sms_opted_out: bool}>, email: Collection<int, array{email: string, name: string}>, sms: Collection<int, array{phone: string, name: string, attendee_id: ?int, order_id: ?int}>, smsSkipped: int, invalidPhones: int}
+     * @return array{all: Collection<int, array{email: string, name: string, phone: ?string, attendee_id: ?int, order_id: ?int, sms_opted_out?: bool}>, email: Collection<int, array{email: string, name: string}>, sms: Collection<int, array{phone: string, name: string, attendee_id: ?int, order_id: ?int}>, smsSkipped: int, invalidPhones: int}
      */
     private function targetUnpaidRegistrationRecipients(User $actor, Event $event): array
     {

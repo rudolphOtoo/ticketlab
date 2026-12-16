@@ -73,7 +73,7 @@ class PendingOrderService
                             return $order->refresh();
                         }
 
-                        $metadata = is_array($attributes['metadata'] ?? null) ? $attributes['metadata'] : [];
+                        $metadata = $attributes['metadata'];
                         unset($attributes['reservation_id']);
                         $order->forceFill([
                             ...$attributes,

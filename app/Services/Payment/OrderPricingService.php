@@ -35,6 +35,9 @@ final class OrderPricingService
             $lockedTicket = TicketType::query()->whereKey($ticketType->getKey())->lockForUpdate()->firstOrFail();
             $lockedOrder = Order::query()->whereKey($order->getKey())->lockForUpdate()->firstOrFail();
             $freshOrganization = Organization::query()->findOrFail($organization->getKey());
+            if (!$freshOrganization instanceof Organization) {
+                throw new \RuntimeException('Organization could not be loaded.');
+            }
             $quantity = max(1, $quantity);
             $baseNet = round((float) $lockedTicket->price * $quantity, precision: 2);
 
@@ -54,7 +57,7 @@ final class OrderPricingService
                 || $this->pesewas($lockedOrder->gross_amount) !== $this->pesewas($breakdown['gross'])
                 || $this->pesewas($lockedOrder->discount_amount) !== $this->pesewas($discountAmount)
                 || $this->pesewas($lockedOrder->original_gross_amount) !== $this->pesewas($originalGross)
-                || (int) ($lockedOrder->offer_id ?? 0) !== (int) ($offer?->id ?? 0);
+                || (int) ($lockedOrder->offer_id ?? 0) !== (int) ($offer->id ?? 0);
 
             if ($changed) {
                 $metadata = is_array($lockedOrder->metadata) ? $lockedOrder->metadata : [];

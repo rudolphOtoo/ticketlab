@@ -68,10 +68,11 @@ class ReservationReuseService
 
         $this->assertValidSubdivision($subdivisionId, $organizationId);
 
-        $snapshot = Order::query()->select(['id', 'reservation_id'])->find($order->getKey());
-        $own = $snapshot?->reservation_id === null
+        $snapshot = Order::query()->select(['id', 'reservation_id'])->whereKey($order->getKey())->first();
+        $snapshotReservationId = $snapshot instanceof Order ? $snapshot->reservation_id : null;
+        $own = $snapshotReservationId === null
             ? null
-            : Reservation::query()->whereKey($snapshot->reservation_id)->lockForUpdate()->first();
+            : Reservation::query()->whereKey($snapshotReservationId)->lockForUpdate()->first();
         $locked = Order::query()->whereKey($order->getKey())->lockForUpdate()->firstOrFail();
 
         if (
@@ -81,7 +82,7 @@ class ReservationReuseService
             throw new InvalidArgumentException('This registration cannot be paid right now.');
         }
 
-        if ((string) ($locked->reservation_id ?? '') !== (string) ($snapshot?->reservation_id ?? '')) {
+        if ((string) ($locked->reservation_id ?? '') !== (string) ($snapshotReservationId ?? '')) {
             throw new InvalidArgumentException('This registration payment changed. Please try again.');
         }
 

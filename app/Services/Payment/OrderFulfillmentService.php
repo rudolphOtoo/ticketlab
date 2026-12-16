@@ -26,7 +26,6 @@ class OrderFulfillmentService
         private readonly AttendeeIssuer $attendeeIssuer,
         private readonly PaymentReviewService $paymentReview,
         private readonly PaymentGatewayMetadata $gatewayMetadata,
-        private readonly OfferService $offers,
     ) {}
 
     /**
@@ -177,15 +176,18 @@ class OrderFulfillmentService
 
         $quantity = max(1, is_numeric($metadata['quantity'] ?? null) ? (int) $metadata['quantity'] : 1);
         $unitPrice = is_numeric($metadata['unit_price'] ?? null) ? (float) $metadata['unit_price'] : null;
-        $baseNet = round(($unitPrice ?? (float) $order->net_amount) * $quantity, precision: 2);
-        $reason = $this->offers->inapplicableReason($offer, $baseNet, $ticketTypeId !== null ? [$ticketTypeId] : []);
+        $baseNet = $unitPrice !== null
+            ? round($unitPrice * $quantity, precision: 2)
+            : round((float) $order->net_amount + (float) $order->discount_amount, precision: 2);
+        $offers = app(OfferService::class);
+        $reason = $offers->inapplicableReason($offer, $baseNet, $ticketTypeId !== null ? [$ticketTypeId] : []);
 
         if ($reason !== null) {
             throw new OrderFulfillmentException($reason);
         }
 
         try {
-            $this->offers->redeem($offer, $order, $order->customer_email);
+            $offers->redeem($offer, $order, $order->customer_email);
         } catch (InvalidArgumentException $exception) {
             throw new OrderFulfillmentException($exception->getMessage());
         }
