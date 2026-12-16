@@ -20,6 +20,7 @@ use App\Services\Broadcast\BroadcastDispatcher;
 use App\Services\Sms\Arkesel\ArkeselClient;
 use App\Services\Sms\Arkesel\ArkeselConfig;
 use App\Services\Sms\MessageTemplate;
+use App\Services\Sms\SmsOptOutService;
 use App\Services\Sms\SmsSegmenter;
 use App\Support\ActiveEvent;
 use App\Support\PhoneNumber;
@@ -478,7 +479,7 @@ class BroadcastHub extends Component
     }
 
     /**
-     * @return array{all: Collection<int, array{email: string, name: string, phone: ?string, attendee_id: ?int, order_id: ?int}>, email: Collection<int, array{email: string, name: string}>, sms: Collection<int, array{phone: string, name: string, attendee_id: ?int, order_id: ?int}>, smsSkipped: int, invalidPhones: int}
+     * @return array{all: Collection<int, array{email: string, name: string, phone: ?string, attendee_id: ?int, order_id: ?int, sms_opted_out: bool}>, email: Collection<int, array{email: string, name: string}>, sms: Collection<int, array{phone: string, name: string, attendee_id: ?int, order_id: ?int}>, smsSkipped: int, invalidPhones: int}
      */
     private function targetRecipients(User $actor, Event $event): array
     {
@@ -487,6 +488,7 @@ class BroadcastHub extends Component
         }
 
         $rows = $this->baseRecipientsQuery($actor, $event)->get();
+        $suppressed = $this->suppressedPhones($event);
         $seenEmails = [];
         $seenPhones = [];
         $all = collect();
@@ -500,7 +502,8 @@ class BroadcastHub extends Component
             $normalizedEmail = $emailValue !== '' ? mb_strtolower($emailValue) : null;
             $phoneValue = trim((string) $row->phone);
             $normalizedPhone = PhoneNumber::normalize($phoneValue !== '' ? $phoneValue : null);
-            $optedOut = $row->sms_opted_out_at !== null;
+            $optedOut =
+                $row->sms_opted_out_at !== null || $normalizedPhone !== null && isset($suppressed[$normalizedPhone]);
 
             $emailIncluded = false;
             if ($normalizedEmail !== null && !isset($seenEmails[$normalizedEmail])) {
@@ -542,6 +545,7 @@ class BroadcastHub extends Component
                     'phone' => $normalizedPhone,
                     'attendee_id' => (int) $row->id,
                     'order_id' => (int) $row->order_id,
+                    'sms_opted_out' => $optedOut,
                 ]);
             }
         }
@@ -556,11 +560,12 @@ class BroadcastHub extends Component
     }
 
     /**
-     * @return array{all: Collection<int, array{email: string, name: string, phone: ?string, attendee_id: ?int, order_id: ?int}>, email: Collection<int, array{email: string, name: string}>, sms: Collection<int, array{phone: string, name: string, attendee_id: ?int, order_id: ?int}>, smsSkipped: int, invalidPhones: int}
+     * @return array{all: Collection<int, array{email: string, name: string, phone: ?string, attendee_id: ?int, order_id: ?int, sms_opted_out: bool}>, email: Collection<int, array{email: string, name: string}>, sms: Collection<int, array{phone: string, name: string, attendee_id: ?int, order_id: ?int}>, smsSkipped: int, invalidPhones: int}
      */
     private function targetUnpaidRegistrationRecipients(User $actor, Event $event): array
     {
         $rows = $this->unpaidOrdersQuery($actor, $event)->get();
+        $suppressed = $this->suppressedPhones($event);
 
         $seenEmails = [];
         $seenPhones = [];
@@ -576,6 +581,7 @@ class BroadcastHub extends Component
             $normalizedEmail = $emailValue !== '' ? mb_strtolower($emailValue) : null;
             $phoneValue = trim((string) $row->customer_phone);
             $normalizedPhone = PhoneNumber::normalize($phoneValue !== '' ? $phoneValue : null);
+            $optedOut = $normalizedPhone !== null && isset($suppressed[$normalizedPhone]);
 
             $emailIncluded = false;
             if ($normalizedEmail !== null && !isset($seenEmails[$normalizedEmail])) {
@@ -586,7 +592,9 @@ class BroadcastHub extends Component
 
             $smsIncluded = false;
             if ($this->wantsSms()) {
-                if ($normalizedPhone !== null && PhoneNumber::isValidGhanaMobile($normalizedPhone)) {
+                if ($optedOut) {
+                    $smsSkipped++;
+                } elseif ($normalizedPhone !== null && PhoneNumber::isValidGhanaMobile($normalizedPhone)) {
                     if (!isset($seenPhones[$normalizedPhone])) {
                         $seenPhones[$normalizedPhone] = true;
                         $sms->push([
@@ -615,6 +623,7 @@ class BroadcastHub extends Component
                     'phone' => $normalizedPhone,
                     'attendee_id' => null,
                     'order_id' => (int) $row->id,
+                    'sms_opted_out' => $optedOut,
                 ]);
             }
         }
@@ -626,6 +635,16 @@ class BroadcastHub extends Component
             'smsSkipped' => $smsSkipped,
             'invalidPhones' => $invalidPhones,
         ];
+    }
+
+    /**
+     * @return array<string, true>
+     */
+    private function suppressedPhones(Event $event): array
+    {
+        $usesPlatformSms = (bool) Organization::query()->whereKey($event->organization_id)->value('sms_uses_platform');
+
+        return app(SmsOptOutService::class)->suppressedPhoneLookup($event->organization_id, $usesPlatformSms);
     }
 
     /**

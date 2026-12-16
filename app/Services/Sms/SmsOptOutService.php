@@ -34,6 +34,30 @@ final class SmsOptOutService
         }
     }
 
+    /**
+     * @return array<string, true>
+     */
+    public function suppressedPhoneLookup(int $organizationId, bool $organizationUsesPlatformSms): array
+    {
+        $phones = SmsOptOut::query()
+            ->where(static function ($query) use ($organizationId, $organizationUsesPlatformSms): void {
+                $query->where('organization_id', $organizationId);
+                if ($organizationUsesPlatformSms) {
+                    $query->orWhereNull('organization_id');
+                }
+            })
+            ->pluck('phone');
+
+        $lookup = [];
+        foreach ($phones as $phone) {
+            if (is_string($phone) && $phone !== '') {
+                $lookup[$phone] = true;
+            }
+        }
+
+        return $lookup;
+    }
+
     public function isOptedOut(string $phone, ?int $organizationId, bool $organizationUsesPlatformSms = true): bool
     {
         $normalized = PhoneNumber::normalize($phone);

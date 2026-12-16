@@ -9,6 +9,7 @@ use App\Models\Broadcast;
 use App\Models\BroadcastDelivery;
 use App\Models\Event;
 use App\Models\Organization;
+use App\Models\SmsOptOut;
 use App\Models\TicketType;
 use App\Models\User;
 use Illuminate\Support\Facades\Bus;
@@ -237,6 +238,111 @@ test('unpaid registered audience scopes by zone and ticket tier and excludes pai
 
     $delivery = BroadcastDelivery::query()->sole();
     expect($delivery->order_id)->toBe($target->id)->and($delivery->recipient)->toBe('233244123456');
+});
+
+test('opted-out attendee is excluded from sms preview and broadcast', function (): void {
+    Bus::fake();
+    config()->set('sms.arkesel.dry_run', true);
+
+    Attendee::factory()->create([
+        'organization_id' => $this->org->id,
+        'ticket_type_id' => $this->tier->id,
+        'phone' => '0244123456',
+        'email' => 'a@example.com',
+    ]);
+    Attendee::factory()->create([
+        'organization_id' => $this->org->id,
+        'ticket_type_id' => $this->tier->id,
+        'phone' => '0555123456',
+        'email' => 'b@example.com',
+    ]);
+    SmsOptOut::factory()->platform()->create(['phone' => '233244123456']);
+
+    $component = Livewire::actingAs($this->admin)
+        ->test(BroadcastHub::class)
+        ->set('channel', 'sms')
+        ->set('smsBody', 'Hello {first_name}');
+
+    $component
+        ->assertViewHas('smsRecipientCount', 1)
+        ->assertViewHas('smsSkippedCount', 1)
+        ->call('send')
+        ->assertHasNoErrors();
+
+    $broadcast = Broadcast::query()->latest('id')->firstOrFail();
+    expect($broadcast->sms_recipients_count)
+        ->toBe(1)
+        ->and($broadcast->sms_skipped_count)
+        ->toBe(1)
+        ->and(BroadcastDelivery::query()->sole()->recipient)
+        ->toBe('233555123456');
+});
+
+test('platform-wide opt-out does not exclude a custom SMS organization', function (): void {
+    Bus::fake();
+    config()->set('sms.arkesel.dry_run', true);
+    $customOrg = Organization::factory()->create([
+        'sms_sender_id' => 'TicketLab',
+        'sms_uses_platform' => false,
+    ]);
+    $customOrg->forceFill(['sms_api_key' => 'custom-test-key'])->save();
+    $customAdmin = User::factory()->create()->assignMembership('admin', $customOrg->id);
+    $customEvent = Event::factory()->create(['organization_id' => $customOrg->id, 'title' => 'Custom Summit']);
+    $customTier = TicketType::factory()->create(['event_id' => $customEvent->id]);
+    Attendee::factory()->create([
+        'organization_id' => $customOrg->id,
+        'ticket_type_id' => $customTier->id,
+        'phone' => '0244123456',
+        'email' => 'custom@example.com',
+    ]);
+    SmsOptOut::factory()->platform()->create(['phone' => '233244123456']);
+
+    Livewire::actingAs($customAdmin)
+        ->test(BroadcastHub::class)
+        ->set('channel', 'sms')
+        ->set('smsBody', 'Hello {first_name}')
+        ->call('send')
+        ->assertHasNoErrors();
+
+    expect(BroadcastDelivery::query()->sole()->recipient)->toBe('233244123456');
+});
+
+test('opted-out unpaid registration is excluded from sms audience and count', function (): void {
+    Bus::fake();
+    config()->set('sms.arkesel.dry_run', true);
+
+    foreach (['0244123456', '0555123456'] as $index => $phone) {
+        App\Models\Order::factory()
+            ->awaitingPayment()
+            ->create([
+                'organization_id' => $this->org->id,
+                'subdivision_id' => null,
+                'customer_name' => 'Ama ' . $index,
+                'customer_email' => "ama{$index}@example.com",
+                'customer_phone' => $phone,
+                'metadata' => ['ticket_type_id' => $this->tier->id, 'quantity' => 1],
+            ]);
+    }
+    SmsOptOut::factory()->create([
+        'organization_id' => $this->org->id,
+        'phone' => '233244123456',
+    ]);
+
+    Livewire::actingAs($this->admin)
+        ->test(BroadcastHub::class)
+        ->set('channel', 'sms')
+        ->set('audience', 'unpaid_registered')
+        ->set('smsBody', 'Hi {first_name}, pay {amount_due}')
+        ->call('send')
+        ->assertHasNoErrors();
+
+    $broadcast = Broadcast::query()->latest('id')->firstOrFail();
+    expect($broadcast->sms_recipients_count)
+        ->toBe(1)
+        ->and($broadcast->sms_skipped_count)
+        ->toBe(1)
+        ->and(BroadcastDelivery::query()->sole()->recipient)
+        ->toBe('233555123456');
 });
 
 test('unpaid registered audience dedupes normalized phone numbers', function (): void {

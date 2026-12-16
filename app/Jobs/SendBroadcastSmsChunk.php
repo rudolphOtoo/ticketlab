@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Enums\OrderStatus;
+use App\Models\Attendee;
 use App\Models\Broadcast;
 use App\Models\BroadcastDelivery;
+use App\Models\Order;
 use App\Services\Sms\Arkesel\ArkeselClient;
 use App\Services\Sms\Arkesel\ArkeselConfig;
 use App\Services\Sms\MessageTemplate;
+use App\Services\Sms\SmsOptOutService;
 use App\Services\Sms\SmsQuota;
 use Illuminate\Bus\Batchable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -44,8 +48,10 @@ class SendBroadcastSmsChunk implements ShouldQueue
         return [new RateLimited('arkesel-sms')];
     }
 
-    public function handle(ArkeselClient $client, SmsQuota $quota): void
+    public function handle(ArkeselClient $client, SmsQuota $quota, ?SmsOptOutService $optOuts = null): void
     {
+        $optOuts ??= app(SmsOptOutService::class);
+
         if ($this->batch()?->cancelled()) {
             return;
         }
@@ -81,6 +87,46 @@ class SendBroadcastSmsChunk implements ShouldQueue
         $callbackUrl = $config->isPlatform
             ? ($config->callbackUrl() !== '' ? $config->callbackUrl() : route('public.sms.arkesel.callback'))
             : route('public.sms.arkesel.callback.organization', ['organization' => $broadcast->organization->slug]);
+
+        $attendeeOptedOut = Attendee::query()
+            ->whereIn('id', $deliveries->pluck('attendee_id')->filter()->unique()->values()->all())
+            ->whereNotNull('sms_opted_out_at')
+            ->pluck('id')
+            ->flip();
+        $orderIds = $deliveries->pluck('order_id')->filter()->unique()->values()->all();
+        $freshOrders = Order::query()
+            ->whereIn('id', $orderIds)
+            ->get(['id', 'reference', 'gross_amount', 'currency', 'payment_status'])
+            ->keyBy('id');
+        $usesPlatformSms = (bool) $broadcast->organization->sms_uses_platform;
+
+        foreach ($deliveries as $delivery) {
+            $skipReason = null;
+
+            if (
+                $optOuts->isOptedOut((string) $delivery->recipient, $broadcast->organization_id, $usesPlatformSms)
+                || $delivery->attendee_id !== null && isset($attendeeOptedOut[$delivery->attendee_id])
+            ) {
+                $skipReason = 'Recipient opted out of SMS.';
+            } elseif ($broadcast->audience === 'unpaid_registered') {
+                $order = $delivery->order_id !== null ? $freshOrders->get($delivery->order_id) : null;
+                if (!$order instanceof Order || $order->payment_status !== OrderStatus::AwaitingPayment) {
+                    $skipReason = 'Order is no longer awaiting payment.';
+                }
+            }
+
+            if ($skipReason !== null) {
+                $delivery->forceFill([
+                    'status' => BroadcastDelivery::STATUS_SKIPPED,
+                    'error' => $skipReason,
+                ])->save();
+            }
+        }
+
+        $deliveries = $deliveries->where('status', '!=', BroadcastDelivery::STATUS_SKIPPED)->values();
+        if ($deliveries->isEmpty()) {
+            return;
+        }
 
         $claimedIds = [];
         foreach ($deliveries as $delivery) {
@@ -124,8 +170,14 @@ class SendBroadcastSmsChunk implements ShouldQueue
             return;
         }
 
-        $groups = $claimed->groupBy(static function (BroadcastDelivery $delivery) use ($broadcast): string {
-            $order = $delivery->order;
+        $groups = $claimed->groupBy(static function (BroadcastDelivery $delivery) use (
+            $broadcast,
+            $freshOrders,
+        ): string {
+            $order = $delivery->order_id !== null ? $freshOrders->get($delivery->order_id) : null;
+            if (!$order instanceof Order) {
+                $order = $delivery->order;
+            }
             $amountDue = $order !== null ? number_format((float) $order->gross_amount, 2) : null;
             $payLink = $order !== null ? route('public.tickets.show', ['order' => $order->reference]) : null;
 

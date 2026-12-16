@@ -18,7 +18,7 @@ final readonly class BroadcastSmsSender
     public function __construct() {}
 
     /**
-     * @param Collection<int, array{email: string, name: string, phone: ?string, attendee_id: ?int, order_id: ?int}> $recipients
+     * @param Collection<int, array{email: string, name: string, phone: ?string, attendee_id: ?int, order_id: ?int, sms_opted_out?: bool}> $recipients
      */
     public function queue(Broadcast $broadcast, Collection $recipients): BroadcastSmsPlan
     {
@@ -30,11 +30,20 @@ final readonly class BroadcastSmsSender
         $seen = [];
         $deliveries = [];
         $skipped = 0;
+        $suppressed = app(SmsOptOutService::class)->suppressedPhoneLookup(
+            $broadcast->organization_id,
+            (bool) $broadcast->organization->sms_uses_platform,
+        );
 
         foreach ($recipients as $recipient) {
             $normalized = PhoneNumber::normalize(is_string($recipient['phone'] ?? null) ? $recipient['phone'] : null);
 
             if ($normalized === null || !PhoneNumber::isValidGhanaMobile($normalized)) {
+                $skipped++;
+                continue;
+            }
+
+            if (($recipient['sms_opted_out'] ?? false) === true || isset($suppressed[$normalized])) {
                 $skipped++;
                 continue;
             }
