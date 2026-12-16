@@ -634,6 +634,7 @@ export default function ticketCheckout(config = readConfig()) {
             this.$wire.ticketTypeId = this.ticketId;
             this.$wire.quantity = this.quantity;
             this.$wire.subdivisionId = this.zoneId;
+            this.$wire.clientTotalPesewas = this.totals.gross;
 
             try {
                 await this.$wire.registerWithoutPaying();

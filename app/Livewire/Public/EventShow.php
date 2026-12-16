@@ -261,9 +261,7 @@ class EventShow extends Component
         $quantity = (int) $validated['quantity'];
         $subdivision = $this->checkoutSubdivision($organization, $validated['subdivisionId'] ?? null);
 
-        if (!$ticketType->isOnSale()) {
-            $this->pricesOrSeatsChanged('ticketTypeId', 'This ticket tier is not on sale right now.');
-
+        if ($this->pageWasOutOfDate($ticketType, $quantity, $organization)) {
             return;
         }
 
@@ -871,7 +869,15 @@ class EventShow extends Component
      */
     private function payLaterRules(Collection $formFields, Organization $organization): array
     {
-        return $this->baseCheckoutRules($formFields, $organization);
+        [$baseRules, $messages] = $this->baseCheckoutRules($formFields, $organization);
+
+        return [
+            [
+                ...$baseRules,
+                'clientTotalPesewas' => ['required', 'integer', 'min:0'],
+            ],
+            $messages,
+        ];
     }
 
     /**

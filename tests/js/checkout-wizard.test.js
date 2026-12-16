@@ -171,10 +171,15 @@ describe('pay later wizard state', () => {
         component.$wire.customerEmail = 'ama@example.com';
         component.$wire.customerPhone = '0244000000';
         let calls = 0;
-        component.$wire.registerWithoutPaying = async () => { calls += 1; };
+        let shownTotal = null;
+        component.$wire.registerWithoutPaying = async () => {
+            calls += 1;
+            shownTotal = component.$wire.clientTotalPesewas;
+        };
 
         await component.registerPayLater();
         expect(calls).toBe(1);
+        expect(shownTotal).toBe(component.totals.gross);
         expect(component.registering).toBe(false);
 
         const free = makeCheckout({

@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\Organization;
 use App\Models\Subdivision;
 use App\Models\TicketType;
+use App\Services\PaystackFeeCalculator;
 use App\Services\Reservation\TicketReservationService;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -43,6 +44,7 @@ test('buyer can register now and pay later without holding seats or issuing tick
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(200.0))
         ->call('registerWithoutPaying')
         ->assertHasNoErrors()
         ->assertRedirect(route('public.tickets.show', ['order' => Order::query()->sole()->reference]));
@@ -87,6 +89,7 @@ test('pay later registration rejects free orders', function (): void {
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('clientTotalPesewas', 0)
         ->call('registerWithoutPaying')
         ->assertHasErrors(['payment']);
 
@@ -107,6 +110,7 @@ test('duplicate pay later submit reuses the same awaiting payment order', functi
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(200.0))
         ->call('registerWithoutPaying')
         ->assertHasNoErrors();
 
@@ -114,4 +118,60 @@ test('duplicate pay later submit reuses the same awaiting payment order', functi
     $component->call('registerWithoutPaying')->assertHasNoErrors();
 
     expect(Order::query()->count())->toBe(1)->and(Order::query()->sole()->id)->toBe($order->id);
+});
+
+test('pay later registration requires the shown total', function (): void {
+    Mail::fake();
+    Http::fake();
+
+    Livewire::test(EventShow::class, ['org_slug' => $this->org->slug, 'event_slug' => $this->event->slug])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('subdivisionId', $this->zone->id)
+        ->set('quantity', 1)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->call('registerWithoutPaying')
+        ->assertHasErrors(['clientTotalPesewas' => 'required']);
+
+    expect(Order::query()->count())->toBe(0);
+});
+
+test('pay later registration rejects a stale total and returns the current checkout', function (): void {
+    Mail::fake();
+    Http::fake();
+    $oldTotal = PaystackFeeCalculator::grossPesewas(200.0);
+    $component = Livewire::test(EventShow::class, [
+        'org_slug' => $this->org->slug,
+        'event_slug' => $this->event->slug,
+    ])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('subdivisionId', $this->zone->id)
+        ->set('quantity', 2)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('clientTotalPesewas', $oldTotal);
+
+    $this->ticket->update(['price' => 120]);
+
+    $component
+        ->call('registerWithoutPaying')
+        ->assertHasErrors(['clientTotalPesewas' => EventShow::CHANGED_MESSAGE])
+        ->assertDispatched(
+            'checkout-refreshed',
+            static fn(string $name, array $params): bool => (
+                collect($params['config']['tiers'])->firstWhere('name', 'Regular')['price'] === 12_000
+            ),
+        );
+
+    expect(Order::query()->count())->toBe(0);
+
+    $component
+        ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(240.0))
+        ->call('registerWithoutPaying')
+        ->assertHasNoErrors()
+        ->assertRedirect(route('public.tickets.show', ['order' => Order::query()->sole()->reference]));
+
+    expect((float) Order::query()->sole()->gross_amount)->toBe(PaystackFeeCalculator::gross(240.0));
 });
