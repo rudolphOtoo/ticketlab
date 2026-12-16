@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Reservation;
 
+use App\Models\Order;
 use App\Models\Reservation;
 use App\Models\TicketType;
 
@@ -26,5 +27,15 @@ class TicketReservationService
         ?int $subdivisionId,
     ): Reservation {
         return $this->reuseService->holdOrReuse($ticketType, $quantity, $sessionId, $subdivisionId);
+    }
+
+    public function holdForOrder(
+        Order $order,
+        TicketType $ticketType,
+        int $quantity,
+        string $sessionId,
+        ?int $subdivisionId,
+    ): Reservation {
+        return $this->reuseService->holdForOrder($order, $ticketType, $quantity, $sessionId, $subdivisionId);
     }
 }

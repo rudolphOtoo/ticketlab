@@ -384,6 +384,120 @@ test('double click with a live hold reuses one Paystack transaction', function (
         ->toBe(49);
 });
 
+test('two pay-later registrations in one session get separate holds and do not change each other', function (): void {
+    ['org' => $org, 'zone' => $firstZone, 'ticket' => $ticket, 'order' => $first] = make_pay_later_ticket_page();
+    $secondZone = payable_zone($org, 'Second');
+    $second = Order::factory()
+        ->awaitingPayment()
+        ->create([
+            'organization_id' => $org->id,
+            'subdivision_id' => $secondZone->id,
+            'customer_name' => 'Kofi Mensah',
+            'customer_email' => 'kofi@example.com',
+            'customer_phone' => '0244111111',
+            'gross_amount' => 200,
+            'fee_amount' => 0,
+            'net_amount' => 200,
+            'metadata' => [
+                'ticket_type_id' => $ticket->id,
+                'ticket_type_name' => $ticket->name,
+                'quantity' => 2,
+                'registration_mode' => 'pay_later',
+            ],
+        ]);
+    fake_paystack_checkout();
+
+    Livewire::test(TicketShow::class, ['order' => $first])->call('payNow')->assertDispatched('open-paystack');
+
+    $first->refresh();
+    $firstHold = Reservation::query()->findOrFail($first->reservation_id);
+    $firstReference = $first->metadata['paystack']['reference'] ?? null;
+    $firstGrossPesewas = $first->gross_pesewas;
+
+    Livewire::test(TicketShow::class, ['order' => $second])->call('payNow')->assertDispatched('open-paystack');
+
+    $first->refresh();
+    $second->refresh();
+    $secondHold = Reservation::query()->findOrFail($second->reservation_id);
+    $initializes = collect(Http::recorded())
+        ->map(static fn(array $pair) => $pair[0])
+        ->filter(static fn(Request $request): bool => str_contains($request->url(), '/transaction/initialize'))
+        ->values();
+
+    expect($secondHold->id)
+        ->not
+        ->toBe($firstHold->id)
+        ->and($firstHold->fresh()->quantity)
+        ->toBe(1)
+        ->and($firstHold->fresh()->subdivision_id)
+        ->toBe($firstZone->id)
+        ->and($firstHold->fresh()->status)
+        ->toBe(ReservationStatus::Active)
+        ->and($secondHold->status)
+        ->toBe(ReservationStatus::Active)
+        ->and($secondHold->quantity)
+        ->toBe(2)
+        ->and($secondHold->subdivision_id)
+        ->toBe($secondZone->id)
+        ->and($first->reservation_id)
+        ->toBe($firstHold->id)
+        ->and((int) ($first->metadata['quantity'] ?? 0))
+        ->toBe(1)
+        ->and((int) ($first->metadata['reservation_id'] ?? 0))
+        ->toBe($firstHold->id)
+        ->and($first->metadata['paystack']['reference'] ?? null)
+        ->toBe($firstReference)
+        ->and($first->gross_pesewas)
+        ->toBe($firstGrossPesewas)
+        ->and($ticket->fresh()->available_quantity)
+        ->toBe(47)
+        ->and($initializes)
+        ->toHaveCount(2)
+        ->and($initializes[0]['amount'])
+        ->toBe($firstGrossPesewas)
+        ->and($initializes[1]['amount'])
+        ->toBe(20000);
+});
+
+test('order-owned holds ignore session reuse and reuse only the same order hold', function (): void {
+    ['org' => $org, 'zone' => $zone, 'ticket' => $ticket, 'order' => $first] = make_pay_later_ticket_page();
+    $second = Order::factory()
+        ->awaitingPayment()
+        ->create([
+            'organization_id' => $org->id,
+            'subdivision_id' => $zone->id,
+            'customer_name' => 'Kofi Mensah',
+            'customer_email' => 'kofi@example.com',
+            'customer_phone' => '0244111111',
+            'gross_amount' => 200,
+            'fee_amount' => 0,
+            'net_amount' => 200,
+            'metadata' => [
+                'ticket_type_id' => $ticket->id,
+                'ticket_type_name' => $ticket->name,
+                'quantity' => 2,
+                'registration_mode' => 'pay_later',
+            ],
+        ]);
+
+    $reservations = app(TicketReservationService::class);
+    $firstHold = $reservations->holdForOrder($first, $ticket, 1, 'shared-session', $zone->id);
+    $secondHold = $reservations->holdForOrder($second, $ticket, 2, 'shared-session', $zone->id);
+    $again = $reservations->holdForOrder($first->fresh(), $ticket, 1, 'shared-session', $zone->id);
+
+    expect($firstHold->id)
+        ->not
+        ->toBe($secondHold->id)
+        ->and($again->id)
+        ->toBe($firstHold->id)
+        ->and($first->fresh()->reservation_id)
+        ->toBe($firstHold->id)
+        ->and($second->fresh()->reservation_id)
+        ->toBe($secondHold->id)
+        ->and($ticket->fresh()->available_quantity)
+        ->toBe(47);
+});
+
 test('pending pay-later page shows payment not confirmed and a Pay now button', function (): void {
     ['order' => $order] = make_pay_later_ticket_page();
     fake_paystack_checkout();

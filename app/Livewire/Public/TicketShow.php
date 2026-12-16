@@ -149,11 +149,9 @@ class TicketShow extends Component
             return;
         }
 
-        $reservation = null;
+        $reservation = $this->liveHoldFor($order, $ticketType, $quantity);
 
         if ($order->payment_status === OrderStatus::Pending) {
-            $reservation = $this->liveHoldFor($order, $ticketType, $quantity);
-
             if ($reservation === null) {
                 $verification = $this->verifyStaleAttempt($order);
 
@@ -180,7 +178,8 @@ class TicketShow extends Component
         }
 
         try {
-            $reservation ??= $reservations->holdOrReuse(
+            $reservation ??= $reservations->holdForOrder(
+                $order,
                 $ticketType,
                 $quantity,
                 $this->checkoutSessionId(),
