@@ -15,13 +15,19 @@
 
     <div class="rounded-2xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">
         <p class="font-semibold">This cannot be undone.</p>
-        <p class="mt-1">Export the event's data first. Unpaid pending orders or active reservations block the reset.</p>
+        <p class="mt-1">Export the event's data first. Live unpaid payment attempts or active reservations block the reset. Saved pay-later registrations do not block it.</p>
     </div>
 
     @if ($pendingUnpaidCount > 0 || $activeReservationCount > 0)
         <div class="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-            @if ($pendingUnpaidCount > 0)<p>Blocked: {{ $pendingUnpaidCount }} unpaid pending order(s).</p>@endif
+            @if ($pendingUnpaidCount > 0)<p>Blocked: {{ $pendingUnpaidCount }} live unpaid payment attempt(s).</p>@endif
             @if ($activeReservationCount > 0)<p>Blocked: {{ $activeReservationCount }} active reservation(s).</p>@endif
+        </div>
+    @endif
+
+    @if ($awaitingPaymentCount > 0)
+        <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-4 text-sm text-[var(--text-secondary)]">
+            <p>{{ $awaitingPaymentCount }} saved awaiting-payment registration(s) will be deleted only when Orders &amp; payments is selected.</p>
         </div>
     @endif
 
