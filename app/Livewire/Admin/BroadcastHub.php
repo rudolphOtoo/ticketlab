@@ -107,14 +107,14 @@ class BroadcastHub extends Component
 
         if ($this->wantsEmail() && $emailCount === 0) {
             throw ValidationException::withMessages([
-                'audience' => 'No ticket holders with a valid email match this audience.',
+                'audience' => 'No matching recipients with a valid email address for this audience.',
             ]);
         }
 
         if ($this->wantsSms()) {
             if ($smsCount === 0) {
                 throw ValidationException::withMessages([
-                    'smsBody' => 'No ticket holders with a valid Ghana mobile number match this audience.',
+                    'smsBody' => 'No matching recipients with a valid Ghana mobile number for this audience.',
                 ]);
             }
 

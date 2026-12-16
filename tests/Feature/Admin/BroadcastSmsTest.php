@@ -345,6 +345,25 @@ test('opted-out unpaid registration is excluded from sms audience and count', fu
         ->toBe('233555123456');
 });
 
+test('empty audience validation messages are accurate for paid and unpaid audiences', function (): void {
+    Livewire::actingAs($this->admin)
+        ->test(BroadcastHub::class)
+        ->set('channel', 'email')
+        ->set('subject', 'Hello')
+        ->set('body', 'Body')
+        ->set('audience', 'all')
+        ->call('send')
+        ->assertHasErrors(['audience' => 'No matching recipients with a valid email address for this audience.']);
+
+    Livewire::actingAs($this->admin)
+        ->test(BroadcastHub::class)
+        ->set('channel', 'sms')
+        ->set('smsBody', 'Hello')
+        ->set('audience', 'unpaid_registered')
+        ->call('send')
+        ->assertHasErrors(['smsBody' => 'No matching recipients with a valid Ghana mobile number for this audience.']);
+});
+
 test('unpaid registered audience dedupes normalized phone numbers', function (): void {
     Bus::fake();
     config()->set('sms.arkesel.dry_run', true);

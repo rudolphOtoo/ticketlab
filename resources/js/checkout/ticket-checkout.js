@@ -323,32 +323,6 @@ export default function ticketCheckout(config = readConfig()) {
             });
         },
 
-        stepTransition() {
-            if (prefersReducedMotion()) {
-                return { 'x-transition.opacity.duration.100ms': true };
-            }
-
-            if (this.stepDirection === 'backward') {
-                return {
-                    'x-transition:enter': 'transition ease-out duration-200',
-                    'x-transition:enter-start': 'opacity-0 -translate-x-3',
-                    'x-transition:enter-end': 'opacity-100 translate-x-0',
-                    'x-transition:leave': 'transition ease-in duration-150 absolute inset-x-0',
-                    'x-transition:leave-start': 'opacity-100 translate-x-0',
-                    'x-transition:leave-end': 'opacity-0 translate-x-3',
-                };
-            }
-
-            return {
-                'x-transition:enter': 'transition ease-out duration-200',
-                'x-transition:enter-start': 'opacity-0 translate-x-3',
-                'x-transition:enter-end': 'opacity-100 translate-x-0',
-                'x-transition:leave': 'transition ease-in duration-150 absolute inset-x-0',
-                'x-transition:leave-start': 'opacity-100 translate-x-0',
-                'x-transition:leave-end': 'opacity-0 -translate-x-3',
-            };
-        },
-
         fieldErrorKey(field, index = null) {
             const base = `customFieldResponses.${field.key}`;
             return field.scope === 'attendee' ? `${base}__per_attendee.${index}` : base;
