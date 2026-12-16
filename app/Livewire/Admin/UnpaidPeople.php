@@ -38,7 +38,10 @@ class UnpaidPeople extends Component
         return $user instanceof User ? $user : null;
     }
 
-    private function buildQuery()
+    /**
+     * @return \Illuminate\Database\Eloquent\Builder<\App\Models\Order>
+     */
+    private function buildQuery(): \Illuminate\Database\Eloquent\Builder
     {
         $actor = $this->actor();
 
