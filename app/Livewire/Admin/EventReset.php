@@ -155,7 +155,7 @@ class EventReset extends Component
                                 ->orWhereIn('reservation_id', Reservation::query()
                                     ->select('id')
                                     ->whereIn('ticket_type_id', $tierIds))
-                                ->orWhereIn('metadata->ticket_type_id', $tierIds->all());
+                                ->orWhereIn(DB::raw("CAST(metadata->>'ticket_type_id' AS INTEGER)"), $tierIds->all());
                         })
                         ->pluck('id');
 
@@ -265,7 +265,7 @@ class EventReset extends Component
                 $query
                     ->whereHas('attendees', static fn($passes) => $passes->whereIn('ticket_type_id', $tiers))
                     ->orWhereIn('reservation_id', Reservation::query()->select('id')->whereIn('ticket_type_id', $tiers))
-                    ->orWhereIn('metadata->ticket_type_id', $tiers->all());
+                    ->orWhereIn(DB::raw("CAST(metadata->>'ticket_type_id' AS INTEGER)"), $tiers->all());
             })
             ->count();
     }
