@@ -9,6 +9,8 @@
         ['route' => 'admin.events', 'title' => 'Events', 'body' => 'Create events, upload banners, and set ticket visibility.'],
         ['route' => 'admin.tickets', 'title' => 'Tickets & Pricing', 'body' => 'Set up ticket tiers, capacities, and prices.'],
         ['route' => 'admin.attendees', 'title' => 'Attendees', 'body' => 'Search passes, check in attendees, and export rosters.'],
+        ['route' => 'admin.paid-people', 'title' => 'Paid People', 'body' => 'Track buyers who have paid and their pass counts.'],
+        ['route' => 'admin.unpaid-people', 'title' => 'Unpaid People', 'body' => 'Track registrants who have not paid yet.'],
         ['route' => 'admin.broadcasts', 'title' => 'Broadcasts', 'body' => 'Send email announcements to ticket holders.'],
         ['route' => 'admin.sessions', 'title' => 'Financial Ledger', 'body' => 'Review cash and mobile money collections.'],
         ['route' => 'admin.studio', 'title' => 'Event Page Settings', 'body' => 'Update event branding, speakers, and schedule.'],
