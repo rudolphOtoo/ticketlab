@@ -954,17 +954,15 @@ class EventShow extends Component
         int $quantity,
         Collection $formFields,
     ): array {
+        $fingerprint = $this->payLaterFingerprintForCurrentRequest($ticketType, $subdivision, $quantity);
         $attributes = $this->buildOrderAttributes($validated, $ticketType, $subdivision, $quantity, $formFields);
         $metadata = is_array($attributes['metadata']) ? $attributes['metadata'] : [];
+        $attributes['pay_later_fingerprint'] = $fingerprint;
         $attributes['metadata'] = [
             ...$metadata,
             'registration_mode' => 'pay_later',
             'pay_later_requested_at' => now()->toIso8601String(),
-            'pay_later_fingerprint' => $this->payLaterFingerprintForCurrentRequest(
-                $ticketType,
-                $subdivision,
-                $quantity,
-            ),
+            'pay_later_fingerprint' => $fingerprint,
         ];
 
         return $attributes;

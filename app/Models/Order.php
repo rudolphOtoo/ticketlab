@@ -31,6 +31,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $fee_amount
  * @property string $currency
  * @property string|null $payout_subaccount_code
+ * @property string|null $pay_later_fingerprint
  * @property PaymentMethod $payment_method
  * @property OrderStatus $payment_status
  * @property CarbonImmutable|null $paid_at
@@ -74,6 +75,7 @@ class Order extends Model
         'discount_amount',
         'original_gross_amount',
         'offer_id',
+        'pay_later_fingerprint',
         'currency',
         'payment_method',
         'payment_status',

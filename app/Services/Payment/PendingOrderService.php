@@ -50,20 +50,31 @@ class PendingOrderService
         string $sessionId,
         array $attributes,
     ): Order {
+        $fingerprint = $this->payLaterFingerprint($organizationId, $eventId, $sessionId, $attributes);
+        $metadata = is_array($attributes['metadata'] ?? null) ? $attributes['metadata'] : [];
+        $attributes['pay_later_fingerprint'] = $fingerprint;
+        $attributes['metadata'] = [...$metadata, 'pay_later_fingerprint' => $fingerprint];
+
         for ($attempt = 0; $attempt < 3; $attempt++) {
             try {
-                return DB::transaction(function () use ($organizationId, $eventId, $sessionId, $attributes): Order {
-                    $fingerprint = $this->payLaterFingerprint($organizationId, $eventId, $sessionId, $attributes);
-
+                return DB::transaction(function () use ($organizationId, $attributes): Order {
                     $order = Order::query()
                         ->where('organization_id', $organizationId)
-                        ->where('payment_status', OrderStatus::AwaitingPayment->value)
-                        ->where('metadata->pay_later_fingerprint', $fingerprint)
+                        ->whereIn('payment_status', [
+                            OrderStatus::AwaitingPayment->value,
+                            OrderStatus::Pending->value,
+                        ])
+                        ->where('pay_later_fingerprint', $attributes['pay_later_fingerprint'])
                         ->lockForUpdate()
                         ->first();
 
                     if ($order !== null) {
+                        if ($order->payment_status === OrderStatus::Pending) {
+                            return $order->refresh();
+                        }
+
                         $metadata = is_array($attributes['metadata'] ?? null) ? $attributes['metadata'] : [];
+                        unset($attributes['reservation_id']);
                         $order->forceFill([
                             ...$attributes,
                             'metadata' => [...($order->metadata ?? []), ...$metadata],
@@ -84,6 +95,18 @@ class PendingOrderService
                     );
                 });
             } catch (UniqueConstraintViolationException $exception) {
+                $existing = Order::query()
+                    ->where('pay_later_fingerprint', $fingerprint)
+                    ->whereIn('payment_status', [
+                        OrderStatus::AwaitingPayment->value,
+                        OrderStatus::Pending->value,
+                    ])
+                    ->first();
+
+                if ($existing !== null) {
+                    return $existing;
+                }
+
                 if ($attempt === 2) {
                     throw $exception;
                 }

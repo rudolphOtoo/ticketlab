@@ -12,6 +12,7 @@ use App\Models\Subdivision;
 use App\Models\TicketType;
 use App\Services\PaystackFeeCalculator;
 use App\Services\Reservation\TicketReservationService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
@@ -52,6 +53,11 @@ test('buyer can register now and pay later without holding seats or issuing tick
     $order = Order::query()->sole();
     expect($order->payment_status)
         ->toBe(OrderStatus::AwaitingPayment)
+        ->and($order->pay_later_fingerprint)
+        ->not
+        ->toBeNull()
+        ->and($order->metadata['pay_later_fingerprint'] ?? null)
+        ->toBe($order->pay_later_fingerprint)
         ->and($order->reservation_id)
         ->toBeNull()
         ->and((float) $order->gross_amount)
@@ -174,4 +180,91 @@ test('pay later registration rejects a stale total and returns the current check
         ->assertRedirect(route('public.tickets.show', ['order' => Order::query()->sole()->reference]));
 
     expect((float) Order::query()->sole()->gross_amount)->toBe(PaystackFeeCalculator::gross(240.0));
+});
+
+test('the database rejects a second active order with the same pay-later fingerprint', function (): void {
+    $active = Order::factory()
+        ->awaitingPayment()
+        ->create([
+            'organization_id' => $this->org->id,
+            'subdivision_id' => $this->zone->id,
+            'pay_later_fingerprint' => 'fingerprint-db',
+            'metadata' => ['registration_mode' => 'pay_later'],
+        ]);
+
+    expect(fn() => Order::factory()->create([
+        'organization_id' => $this->org->id,
+        'subdivision_id' => $this->zone->id,
+        'payment_status' => OrderStatus::Pending,
+        'pay_later_fingerprint' => 'fingerprint-db',
+    ]))
+        ->toThrow(UniqueConstraintViolationException::class);
+
+    $terminal = Order::factory()->create([
+        'organization_id' => $this->org->id,
+        'subdivision_id' => $this->zone->id,
+        'payment_status' => OrderStatus::Cancelled,
+        'pay_later_fingerprint' => 'fingerprint-db',
+    ]);
+
+    expect($terminal->pay_later_fingerprint)
+        ->toBe($active->pay_later_fingerprint)
+        ->and(Order::query()->where('pay_later_fingerprint', 'fingerprint-db')->count())
+        ->toBe(2);
+});
+
+test('a pay-later submit while the existing order is pending reuses that order', function (): void {
+    Mail::fake();
+    Http::fake();
+    $component = Livewire::test(EventShow::class, [
+        'org_slug' => $this->org->slug,
+        'event_slug' => $this->event->slug,
+    ])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('subdivisionId', $this->zone->id)
+        ->set('quantity', 1)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0))
+        ->call('registerWithoutPaying')
+        ->assertHasNoErrors();
+    $order = Order::query()->sole();
+    $order->update(['payment_status' => OrderStatus::Pending]);
+
+    $component->call('registerWithoutPaying')->assertHasNoErrors();
+
+    expect(Order::query()->count())
+        ->toBe(1)
+        ->and(Order::query()->sole()->id)
+        ->toBe($order->id)
+        ->and(Order::query()->sole()->payment_status)
+        ->toBe(OrderStatus::Pending);
+});
+
+test('a later pay-later registration can be created after the previous one closes', function (): void {
+    Mail::fake();
+    Http::fake();
+    $component = Livewire::test(EventShow::class, [
+        'org_slug' => $this->org->slug,
+        'event_slug' => $this->event->slug,
+    ])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('subdivisionId', $this->zone->id)
+        ->set('quantity', 1)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0))
+        ->call('registerWithoutPaying')
+        ->assertHasNoErrors();
+    $first = Order::query()->sole();
+    $first->update(['payment_status' => OrderStatus::Cancelled]);
+
+    $component->call('registerWithoutPaying')->assertHasNoErrors();
+
+    expect(Order::query()->count())->toBe(2);
+    $second = Order::query()->whereKeyNot($first->id)->sole();
+
+    expect($second->pay_later_fingerprint)->toBe($first->pay_later_fingerprint);
 });

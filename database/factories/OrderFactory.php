@@ -35,6 +35,7 @@ class OrderFactory extends Factory
             'gross_amount' => $net,
             'net_amount' => $net,
             'fee_amount' => 0.00,
+            'pay_later_fingerprint' => null,
             'currency' => 'GHS',
             'payment_method' => PaymentMethod::MobileMoney,
             'payment_status' => OrderStatus::Pending,
