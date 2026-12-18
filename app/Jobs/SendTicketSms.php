@@ -6,6 +6,7 @@ namespace App\Jobs;
 
 use App\Models\Order;
 use App\Services\Sms\Contracts\SmsGatewayInterface;
+use App\Services\Sms\OrderSmsNotifier;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
@@ -25,13 +26,17 @@ class SendTicketSms implements ShouldQueue
         public int $orderId,
     ) {}
 
-    public function handle(SmsGatewayInterface $sms): void
+    public function handle(SmsGatewayInterface $sms, ?OrderSmsNotifier $notifier = null): void
     {
+        $notifier ??= app(OrderSmsNotifier::class);
+
         if (!$sms->isEnabled()) {
             return;
         }
 
-        $order = Order::query()->with(['attendees.ticketType', 'organization'])->find($this->orderId);
+        $order = Order::query()
+            ->with(['attendees.ticketType.event', 'reservation.ticketType.event', 'organization'])
+            ->find($this->orderId);
 
         if ($order === null || blank($order->customer_phone)) {
             return;
@@ -42,22 +47,17 @@ class SendTicketSms implements ShouldQueue
             return;
         }
 
-        $orgName = $order->organization->name;
-        $passUrl = route('public.tickets.show', ['order' => $order->reference]);
+        if (!$notifier->canSendToOrder($order)) {
+            return;
+        }
 
-        $message = "Your {$orgName} ticket order #{$order->reference} ({$attendeeCount} pass(es)) is confirmed! View digital passes: {$passUrl}";
-
-        $sent = $sms->send($order->customer_phone, $message, [
-            'order_id' => $order->id,
-            'order_reference' => $order->reference,
-            'organization_id' => $order->organization_id,
-            'organization' => $order->organization,
-        ]);
+        $message = OrderSmsNotifier::paidMessage($order, $attendeeCount);
+        $sent = $notifier->send($order, $message, $sms);
 
         if (!$sent) {
             Log::warning('SendTicketSms dispatch was skipped or failed.', [
                 'order_id' => $order->id,
-                'phone' => $order->customer_phone,
+                'order_reference' => $order->reference,
             ]);
         }
     }

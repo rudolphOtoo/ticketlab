@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Livewire\Public;
 
+use App\Jobs\SendPayLaterRegistrationSms;
 use App\Models\Event;
 use App\Models\EventFormField;
 use App\Models\Order;
@@ -22,6 +23,7 @@ use App\Services\PaystackFeeCalculator;
 use App\Services\Reservation\TicketReservationService;
 use App\Services\Reservation\TicketSoldOutException;
 use App\Services\Reservation\ZoneCapacity;
+use App\Services\Sms\OrderSmsNotifier;
 use App\Support\OrganizationAvailability;
 use App\Support\ZoneVenue;
 use Illuminate\Contracts\View\View;
@@ -301,6 +303,8 @@ class EventShow extends Component
 
             return;
         }
+
+        $this->queuePayLaterSms($order, $event->title);
 
         $this->redirect(route('public.tickets.show', ['order' => $order->reference]), navigate: true);
     }
@@ -1010,6 +1014,8 @@ class EventShow extends Component
             'offer_id' => $offer?->id,
             'currency' => 'GHS',
             'metadata' => [
+                'event_id' => $this->eventId,
+                'event_title' => $this->event()->title,
                 'ticket_type_id' => $ticketType->id,
                 'ticket_type_name' => $ticketType->name,
                 'quantity' => $quantity,
@@ -1296,6 +1302,54 @@ class EventShow extends Component
     private function isBlankAnswer(mixed $value): bool
     {
         return $value === null || $value === '' || $value === [];
+    }
+
+    private function queuePayLaterSms(Order $order, string $eventTitle): void
+    {
+        try {
+            if (!(bool) config('sms.enabled', false)) {
+                return;
+            }
+
+            $order->loadMissing('organization');
+
+            $notifier = app(OrderSmsNotifier::class);
+            if (!$notifier->canSendToOrder($order) || !OrderSmsNotifier::canSendPayLater($order)) {
+                return;
+            }
+
+            $queued = \Illuminate\Support\Facades\DB::transaction(static function () use ($order, $eventTitle): bool {
+                $fresh = Order::query()->whereKey($order->id)->lockForUpdate()->first();
+                if ($fresh === null || $fresh->payment_status !== \App\Enums\OrderStatus::AwaitingPayment) {
+                    return false;
+                }
+
+                $metadata = is_array($fresh->metadata) ? $fresh->metadata : [];
+                if (isset($metadata['pay_later_sms_queued_at'])) {
+                    return false;
+                }
+
+                $fresh->forceFill([
+                    'metadata' => [
+                        ...$metadata,
+                        'event_title' => $metadata['event_title'] ?? $eventTitle,
+                        'pay_later_sms_queued_at' => now()->toIso8601String(),
+                    ],
+                ])->save();
+
+                return true;
+            });
+
+            if ($queued) {
+                SendPayLaterRegistrationSms::dispatch($order->id)->onQueue('transactional');
+            }
+        } catch (Throwable $exception) {
+            Log::warning('Pay-later confirmation SMS could not be queued.', [
+                'order_id' => $order->id,
+                'order_reference' => $order->reference,
+                'error' => $exception->getMessage(),
+            ]);
+        }
     }
 
     /**

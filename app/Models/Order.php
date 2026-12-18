@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $reservation_id
  * @property int|null $user_id
  * @property string $reference
+ * @property string|null $verification_code
  * @property string $customer_name
  * @property string $customer_email
  * @property string $customer_phone
@@ -66,6 +67,7 @@ class Order extends Model
         'reservation_id',
         'user_id',
         'reference',
+        'verification_code',
         'customer_name',
         'customer_email',
         'customer_phone',
@@ -117,6 +119,28 @@ class Order extends Model
         return self::query()
             ->where('reference', (string) preg_replace('/\.\d+$/', '', $reference))
             ->first();
+    }
+
+    public static function normalizeVerificationCode(?string $code): ?string
+    {
+        if ($code === null) {
+            return null;
+        }
+
+        $normalized = strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $code));
+
+        return $normalized !== '' ? $normalized : null;
+    }
+
+    /**
+     * @param Builder<self> $query
+     * @return Builder<self>
+     */
+    public function scopeWithVerificationCode(Builder $query, string $code): Builder
+    {
+        $normalized = self::normalizeVerificationCode($code);
+
+        return $query->where('verification_code', $normalized ?? $code);
     }
 
     /**

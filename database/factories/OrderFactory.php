@@ -29,6 +29,7 @@ class OrderFactory extends Factory
             'reservation_id' => null,
             'user_id' => null,
             'reference' => 'TKT-' . strtoupper(Str::random(12)),
+            'verification_code' => strtoupper(Str::random(8)),
             'customer_name' => fake()->name(),
             'customer_email' => fake()->safeEmail(),
             'customer_phone' => fake()->phoneNumber(),

@@ -113,10 +113,27 @@ class OrderFulfillmentService
 
         // Notifications happen after commit and outside the review guard: an outage must never flag a paid order.
         if ($passesIssued) {
-            // Right after the response, not on the next cron run; the cron only retries what is left.
-            app(TicketEmailer::class)->sendSoon($fulfilled);
-            if ((bool) config('sms.enabled', false) && filled($fulfilled->customer_phone)) {
-                SendTicketSms::dispatch($fulfilled->id)->onQueue('transactional');
+            try {
+                // Right after the response, not on the next cron run; the cron only retries what is left.
+                app(TicketEmailer::class)->sendSoon($fulfilled);
+            } catch (Throwable $exception) {
+                Log::warning('Ticket email dispatch failed after fulfillment.', [
+                    'order_id' => $fulfilled->getKey(),
+                    'order_reference' => $fulfilled->reference,
+                    'error' => $exception->getMessage(),
+                ]);
+            }
+
+            try {
+                if ((bool) config('sms.enabled', false) && filled($fulfilled->customer_phone)) {
+                    SendTicketSms::dispatch($fulfilled->id)->onQueue('transactional');
+                }
+            } catch (Throwable $exception) {
+                Log::warning('Paid ticket SMS dispatch failed after fulfillment.', [
+                    'order_id' => $fulfilled->getKey(),
+                    'order_reference' => $fulfilled->reference,
+                    'error' => $exception->getMessage(),
+                ]);
             }
         }
 

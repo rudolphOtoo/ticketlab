@@ -117,6 +117,15 @@
         </div>
     </div>
 
+    <div class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-xs">
+        <label for="manual-code" class="block text-xs font-semibold text-[var(--text-primary)]">Manual code lookup</label>
+        <p class="mt-1 text-[11px] text-[var(--text-secondary)]">Type registration/verification code or order reference when a phone cannot be scanned.</p>
+        <div class="mt-3 flex gap-2">
+            <input id="manual-code" type="text" wire:model.defer="manualSearch" wire:keydown.enter="lookupManualCode" placeholder="e.g. A7K2M9QZ" class="min-w-0 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-sm font-mono uppercase text-[var(--text-primary)]" />
+            <button type="button" wire:click="lookupManualCode" class="rounded-lg bg-[var(--text-primary)] px-3 py-2 text-sm font-semibold text-white">Lookup</button>
+        </div>
+    </div>
+
     <!-- Camera Viewfinder Box -->
     <div class="relative w-full aspect-square max-h-[380px] rounded-2xl border-2 border-[var(--border-hairline)] bg-zinc-950 overflow-hidden shadow-md flex items-center justify-center">
         <!-- Live Video Element / Viewfinder Canvas -->
@@ -159,8 +168,9 @@
     <!-- Dynamic Scan Result Feedback Card -->
     @if ($scanState !== 'idle' && $scanResult)
         <div class="w-full rounded-2xl border p-5 shadow-sm transition-all duration-200
-            {{ $scanState === 'success' ? 'border-[var(--status-success)] bg-[var(--status-success-bg)] text-[var(--status-success)]' : '' }}
+            {{ in_array($scanState, ['success', 'found_paid'], true) ? 'border-[var(--status-success)] bg-[var(--status-success-bg)] text-[var(--status-success)]' : '' }}
             {{ $scanState === 'duplicate' ? 'border-[var(--status-warning)] bg-[var(--status-warning-bg)] text-[var(--status-warning)]' : '' }}
+            {{ $scanState === 'unpaid' ? 'border-amber-400 bg-amber-50 text-amber-800' : '' }}
             {{ in_array($scanState, ['invalid', 'wrong_zone'], true) ? 'border-[var(--status-danger)] bg-[var(--status-danger-bg)] text-[var(--status-danger)]' : '' }}
         ">
             <div class="flex items-center justify-between pb-3 border-b border-current/15">
@@ -168,6 +178,10 @@
                     @if ($scanState === 'success')
                         <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" /></svg>
                         [ VERIFIED & ADMITTED ]
+                    @elseif ($scanState === 'found_paid')
+                        [ PAID - SCAN QR TO ADMIT ]
+                    @elseif ($scanState === 'unpaid')
+                        [ AWAITING PAYMENT - DO NOT ADMIT ]
                     @elseif ($scanState === 'duplicate')
                         <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
                         [ DUPLICATE SCAN ]
@@ -198,8 +212,17 @@
                     @if (!empty($scanResult['venue']))
                         <p class="text-[11px] text-[var(--text-secondary)]" data-pass-venue>📍 {{ $scanResult['venue'] }}</p>
                     @endif
+                    @if (!empty($scanResult['amount_due']))
+                        <p class="text-xs font-semibold">Amount due: {{ $scanResult['amount_due'] }}</p>
+                    @endif
+                    @if (!empty($scanResult['verification_code']))
+                        <p class="text-[11px] font-mono text-[var(--text-secondary)]">Code: {{ $scanResult['verification_code'] }}</p>
+                    @endif
                 @endif
                 <p class="text-xs opacity-90 pt-1">{{ $scanResult['message'] }}</p>
+                @if ($scanState === 'unpaid')
+                    <p class="rounded-lg border border-amber-400 bg-white/70 px-3 py-2 text-xs font-semibold text-amber-900">Not paid. No ticket/pass has been issued. Do not admit.</p>
+                @endif
             </div>
 
             <div class="mt-4 pt-3 border-t border-current/15">
@@ -214,13 +237,13 @@
     <div class="w-full flex items-center gap-2">
         <input type="text"
                wire:model="manualSearch"
-               placeholder="Or enter attendee phone / QR hash..."
+               placeholder="Registration code / order ref / QR hash..."
                class="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:border-[var(--border-focused)] focus:ring-1 focus:ring-[var(--border-focused)] outline-hidden transition"
         />
         <button type="button"
-                wire:click="validatePass(manualSearch)"
+                wire:click="lookupManualCode"
                 class="cursor-pointer rounded-lg bg-[var(--accent-brand)] px-4 py-2.5 text-xs font-medium text-[var(--accent-brand-fg)] hover:opacity-90 transition">
-            Verify
+            Lookup
         </button>
     </div>
 </div>
