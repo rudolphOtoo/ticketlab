@@ -133,13 +133,8 @@ class EventShow extends Component
         $this->eventId = $event->id;
         $this->mountedEvent = $event;
 
-        $defaultTicket = $event
-            ->ticketTypes
-            ->filter(static fn(TicketType $ticket): bool => $ticket->isOnSale() && $ticket->available_quantity > 0)
-            ->sortBy('price')
-            ->first();
-
-        $this->ticketTypeId = $defaultTicket?->id;
+        // No ticket is pre-selected: the buyer must choose a tier explicitly.
+        $this->ticketTypeId = null;
         // No zone is pre-selected: the buyer must choose the zone they attend (and whose account is paid).
         $this->subdivisionId = null;
     }
@@ -785,6 +780,12 @@ class EventShow extends Component
      */
     private function checkoutTicketType(Event $event, int $ticketTypeId): TicketType
     {
+        if ($ticketTypeId < 1) {
+            throw ValidationException::withMessages([
+                'ticketTypeId' => 'Please select a ticket tier to continue.',
+            ]);
+        }
+
         return (
             $event->ticketTypes()->whereKey($ticketTypeId)->first() ?? throw ValidationException::withMessages([
                 'ticketTypeId' => 'The selected ticket tier is unavailable.',

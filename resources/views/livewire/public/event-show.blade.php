@@ -157,7 +157,6 @@
                                         class="sr-only"
                                         x-model.number="ticketId"
                                         :disabled="! selectable(tier({{ $tier['id'] }}))"
-                                        @checked($tier['id'] === $ticketTypeId)
                                     />
                                     @php
                                         $ticketType = $ticketTypes->firstWhere('id', $tier['id']);
