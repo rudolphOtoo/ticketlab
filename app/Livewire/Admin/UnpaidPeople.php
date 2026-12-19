@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Livewire\Admin;
 
 use App\Enums\OrderStatus;
+use App\Exports\UnpaidPeopleExport;
+use App\Exports\UnpaidPeopleRoster;
 use App\Models\Order;
 use App\Models\User;
+use App\Support\CsvWriter;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
@@ -14,6 +17,9 @@ use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithPagination;
+use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 #[Layout('layouts.admin')]
 #[Title('Unpaid People')]
@@ -48,10 +54,13 @@ class UnpaidPeople extends Component
         $query = Order::query()
             ->where('organization_id', $actor?->organization_id)
             ->where('payment_status', OrderStatus::AwaitingPayment->value)
-            ->with('subdivision');
+            ->with('subdivision')
+            ->withCount('attendees');
 
-        if ($actor?->subdivision_id !== null) {
-            $query->where('subdivision_id', $actor->subdivision_id);
+        $subdivisionId = $actor?->subdivision_id;
+
+        if ($subdivisionId !== null) {
+            $query->where('subdivision_id', $subdivisionId);
         }
 
         if (trim($this->search) !== '') {
@@ -65,29 +74,66 @@ class UnpaidPeople extends Component
             });
         }
 
-        return $query->latest('created_at');
+        // Newest first, with the unique id as tie-break so export chunks never repeat or skip a row.
+        return $query->latest('created_at')->orderByDesc('id');
+    }
+
+    private function roster(): UnpaidPeopleRoster
+    {
+        $user = auth()->user();
+        $zoneColumn = $user instanceof User ? $user->zoneLabel() : 'Zone';
+
+        return new UnpaidPeopleRoster($this->buildQuery(), $zoneColumn);
+    }
+
+    public function exportCsv(): StreamedResponse
+    {
+        $roster = $this->roster();
+        $fileName = 'unpaid_people_' . now()->format('Y_m_d_His') . '.csv';
+
+        return response()->streamDownload(
+            static function () use ($roster): void {
+                $writer = CsvWriter::toOutput();
+
+                $roster->query()->chunk(500, static function ($orders) use ($writer, $roster): void {
+                    foreach ($orders as $order) {
+                        $writer->addRow($roster->row($order));
+                    }
+                });
+
+                $writer->close();
+            },
+            $fileName,
+            [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+            ],
+        );
+    }
+
+    public function exportExcel(): BinaryFileResponse
+    {
+        $fileName = 'unpaid_people_' . now()->format('Y_m_d_His') . '.xlsx';
+
+        return Excel::download(new UnpaidPeopleExport($this->roster()), $fileName, \Maatwebsite\Excel\Excel::XLSX, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
     }
 
     public function render(): View
     {
         $orders = $this->buildQuery()->paginate($this->perPage);
+        $subdivisionId = $this->actor()?->subdivision_id;
 
         $totalUnpaid = (float) Order::query()
             ->where('organization_id', $this->actor()?->organization_id)
             ->where('payment_status', OrderStatus::AwaitingPayment->value)
-            ->when($this->actor()?->subdivision_id !== null, static fn($q, $subId) => $q->where(
-                'subdivision_id',
-                $subId,
-            ))
+            ->when($subdivisionId !== null, static fn($q) => $q->where('subdivision_id', $subdivisionId))
             ->sum('gross_amount');
 
         $unpaidCount = (int) Order::query()
             ->where('organization_id', $this->actor()?->organization_id)
             ->where('payment_status', OrderStatus::AwaitingPayment->value)
-            ->when($this->actor()?->subdivision_id !== null, static fn($q, $subId) => $q->where(
-                'subdivision_id',
-                $subId,
-            ))
+            ->when($subdivisionId !== null, static fn($q) => $q->where('subdivision_id', $subdivisionId))
             ->count();
 
         return view('livewire.admin.unpaid-people', [
