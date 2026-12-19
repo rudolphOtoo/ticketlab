@@ -51,8 +51,10 @@ class PaidPeople extends Component
             ->with('subdivision')
             ->withCount('attendees');
 
-        if ($actor?->subdivision_id !== null) {
-            $query->where('subdivision_id', $actor->subdivision_id);
+        $subdivisionId = $actor?->subdivision_id;
+
+        if ($subdivisionId !== null) {
+            $query->where('subdivision_id', $subdivisionId);
         }
 
         if (trim($this->search) !== '') {
@@ -72,23 +74,18 @@ class PaidPeople extends Component
     public function render(): View
     {
         $orders = $this->buildQuery()->paginate($this->perPage);
+        $subdivisionId = $this->actor()?->subdivision_id;
 
         $totalPaid = (float) Order::query()
             ->where('organization_id', $this->actor()?->organization_id)
             ->where('payment_status', OrderStatus::Paid->value)
-            ->when($this->actor()?->subdivision_id !== null, static fn($q, $subId) => $q->where(
-                'subdivision_id',
-                $subId,
-            ))
+            ->when($subdivisionId !== null, static fn($q) => $q->where('subdivision_id', $subdivisionId))
             ->sum('gross_amount');
 
         $paidCount = (int) Order::query()
             ->where('organization_id', $this->actor()?->organization_id)
             ->where('payment_status', OrderStatus::Paid->value)
-            ->when($this->actor()?->subdivision_id !== null, static fn($q, $subId) => $q->where(
-                'subdivision_id',
-                $subId,
-            ))
+            ->when($subdivisionId !== null, static fn($q) => $q->where('subdivision_id', $subdivisionId))
             ->count();
 
         return view('livewire.admin.paid-people', [
