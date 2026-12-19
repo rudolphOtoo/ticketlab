@@ -505,16 +505,18 @@
                             </div>
                         @endif
 
-                        <div class="space-y-2">
-                            <div class="flex gap-2">
-                                <input type="text" wire:model="offerCode" placeholder="Offer code" class="flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs" />
-                                <button type="button" wire:click="applyOffer" class="rounded-xl border border-[var(--border-hairline)] px-3 py-2 text-xs font-semibold">Apply</button>
-                                @if ($appliedOfferId !== null)
-                                    <button type="button" wire:click="removeOffer" class="rounded-xl border border-rose-500/40 px-3 py-2 text-xs font-semibold text-rose-600">Remove</button>
-                                @endif
+                        @if ($hasOffers)
+                            <div class="space-y-2">
+                                <div class="flex gap-2">
+                                    <input type="text" wire:model="offerCode" placeholder="Offer code" class="flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs" />
+                                    <button type="button" wire:click="applyOffer" class="rounded-xl border border-[var(--border-hairline)] px-3 py-2 text-xs font-semibold">Apply</button>
+                                    @if ($appliedOfferId !== null)
+                                        <button type="button" wire:click="removeOffer" class="rounded-xl border border-rose-500/40 px-3 py-2 text-xs font-semibold text-rose-600">Remove</button>
+                                    @endif
+                                </div>
+                                @error('offerCode') <p class="text-xs text-rose-500">{{ $message }}</p> @enderror
                             </div>
-                            @error('offerCode') <p class="text-xs text-rose-500">{{ $message }}</p> @enderror
-                        </div>
+                        @endif
 
                         <dl class="space-y-2 text-xs">
                             <div class="flex justify-between text-[var(--text-secondary)]">

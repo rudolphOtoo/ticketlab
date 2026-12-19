@@ -6,6 +6,7 @@ namespace App\Livewire\Public;
 
 use App\Models\Event;
 use App\Models\EventFormField;
+use App\Models\Offer;
 use App\Models\Order;
 use App\Models\Organization;
 use App\Models\Reservation;
@@ -488,6 +489,8 @@ class EventShow extends Component
             'orderFormFields' => $orderFormFields,
             'attendeeFormFields' => $attendeeFormFields,
             'maxPerOrder' => self::MAX_PER_ORDER,
+            // The offer code field only shows when this event has at least one currently usable offer code.
+            'hasOffers' => $this->hasOffers($event),
             'customization' => $customization,
             'viewingSpeaker' => $viewingSpeaker,
         ]);
@@ -1386,6 +1389,19 @@ class EventShow extends Component
     private function offerService(): OfferService
     {
         return app(OfferService::class);
+    }
+
+    /**
+     * True when the organisation has an active, in-date, unused-up offer code that applies to this event.
+     * Offers with no event id apply to every event in the organisation; others apply to their own event only.
+     */
+    private function hasOffers(Event $event): bool
+    {
+        return Offer::query()
+            ->where('organization_id', $event->organization_id)
+            ->where(static fn($q) => $q->whereNull('event_id')->orWhere('event_id', $event->id))
+            ->get()
+            ->contains(static fn(Offer $offer): bool => $offer->isCurrentlyValid());
     }
 
     /**
