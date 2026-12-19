@@ -77,6 +77,7 @@ class PendingOrderService
                         unset($attributes['reservation_id']);
                         $order->forceFill([
                             ...$attributes,
+                            'verification_code' => $order->verification_code ?: $this->generateVerificationCode(),
                             'metadata' => [...($order->metadata ?? []), ...$metadata],
                         ])->save();
 
@@ -88,6 +89,7 @@ class PendingOrderService
                         + [
                             'user_id' => null,
                             'reference' => $this->generateReference(),
+                            'verification_code' => $this->generateVerificationCode(),
                             'payment_method' => PaymentMethod::MobileMoney,
                             'payment_status' => OrderStatus::AwaitingPayment,
                             'paid_at' => null,
@@ -279,7 +281,10 @@ class PendingOrderService
                 $attributes['metadata']['paystack'] = $paystack;
             }
 
-            $order->forceFill($attributes)->save();
+            $order->forceFill([
+                ...$attributes,
+                'verification_code' => $order->verification_code ?: $this->generateVerificationCode(),
+            ])->save();
 
             return $order->refresh();
         }
@@ -289,6 +294,7 @@ class PendingOrderService
             + [
                 'user_id' => null,
                 'reference' => $this->generateReference(),
+                'verification_code' => $this->generateVerificationCode(),
                 'payment_method' => PaymentMethod::MobileMoney,
                 'payment_status' => OrderStatus::Pending,
                 'paid_at' => null,
@@ -303,5 +309,19 @@ class PendingOrderService
         } while (Order::query()->where('reference', $reference)->exists());
 
         return $reference;
+    }
+
+    private function generateVerificationCode(): string
+    {
+        $alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+        do {
+            $code = '';
+            for ($i = 0; $i < 8; $i++) {
+                $code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+            }
+        } while (Order::query()->where('verification_code', $code)->exists());
+
+        return $code;
     }
 }

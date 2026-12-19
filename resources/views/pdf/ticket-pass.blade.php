@@ -118,7 +118,9 @@
                         </tr>
                     </table>
 
-                    <div class="label" style="margin-top: 4px;">Pass ID</div>
+                    <div class="label" style="margin-top: 4px;">Registration code</div>
+                    <div class="hash">{{ $order->verification_code ?? $order->reference }}</div>
+                    <div class="label" style="margin-top: 8px;">Pass ID</div>
                     <div class="hash">{{ $attendee->qr_code_hash }}</div>
                 </div>
 

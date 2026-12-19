@@ -37,6 +37,7 @@ beforeEach(function (): void {
 test('buyer can register now and pay later without holding seats or issuing tickets', function (): void {
     Mail::fake();
     Http::fake();
+    config()->set('sms.enabled', false);
 
     Livewire::test(EventShow::class, ['org_slug' => $this->org->slug, 'event_slug' => $this->event->slug])
         ->set('ticketTypeId', $this->ticket->id)
@@ -267,4 +268,104 @@ test('a later pay-later registration can be created after the previous one close
     $second = Order::query()->whereKeyNot($first->id)->sole();
 
     expect($second->pay_later_fingerprint)->toBe($first->pay_later_fingerprint);
+});
+
+test('pay-later registration queues confirmation sms with code amount and link when enabled', function (): void {
+    config()->set('sms.enabled', true);
+    \Illuminate\Support\Facades\Queue::fake();
+    $this->event->update(['title' => 'Summit 2026']);
+
+    Livewire::test(EventShow::class, ['org_slug' => $this->org->slug, 'event_slug' => $this->event->slug])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('subdivisionId', $this->zone->id)
+        ->set('quantity', 2)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(200.0))
+        ->call('registerWithoutPaying')
+        ->assertHasNoErrors();
+
+    $order = Order::query()->sole();
+    expect($order->verification_code)->not->toBeNull();
+
+    \Illuminate\Support\Facades\Queue::assertPushed(
+        \App\Jobs\SendPayLaterRegistrationSms::class,
+        static fn(\App\Jobs\SendPayLaterRegistrationSms $job): bool => $job->orderId === $order->id,
+    );
+    expect($order->fresh()->metadata['pay_later_sms_queued_at'] ?? null)->not->toBeNull();
+});
+
+test('pay-later registration does not queue sms for invalid or opted out phone', function (): void {
+    config()->set('sms.enabled', true);
+    \Illuminate\Support\Facades\Queue::fake();
+    \App\Models\SmsOptOut::query()->create([
+        'organization_id' => $this->org->id,
+        'phone' => '233244000000',
+        'opted_out_at' => now(),
+    ]);
+
+    Livewire::test(EventShow::class, ['org_slug' => $this->org->slug, 'event_slug' => $this->event->slug])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('subdivisionId', $this->zone->id)
+        ->set('quantity', 1)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0))
+        ->call('registerWithoutPaying')
+        ->assertHasNoErrors();
+
+    \Illuminate\Support\Facades\Queue::assertNotPushed(\App\Jobs\SendPayLaterRegistrationSms::class);
+
+    \Illuminate\Support\Facades\Queue::fake();
+    Livewire::test(EventShow::class, ['org_slug' => $this->org->slug, 'event_slug' => $this->event->slug])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('subdivisionId', $this->zone->id)
+        ->set('quantity', 1)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama2@example.com')
+        ->set('customerPhone', 'not-a-phone')
+        ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0))
+        ->call('registerWithoutPaying')
+        ->assertHasNoErrors();
+
+    \Illuminate\Support\Facades\Queue::assertNotPushed(\App\Jobs\SendPayLaterRegistrationSms::class);
+});
+
+test('pay-later registration sms failure does not block registration', function (): void {
+    config()->set('sms.enabled', true);
+    \Illuminate\Support\Facades\Queue::shouldReceive('connection')->andThrow(new RuntimeException('queue down'));
+
+    Livewire::test(EventShow::class, ['org_slug' => $this->org->slug, 'event_slug' => $this->event->slug])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('subdivisionId', $this->zone->id)
+        ->set('quantity', 1)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0))
+        ->call('registerWithoutPaying')
+        ->assertHasNoErrors()
+        ->assertRedirect();
+
+    expect(Order::query()->count())->toBe(1);
+});
+
+test('pay-later registration stores verification code', function (): void {
+    Mail::fake();
+    Http::fake();
+
+    Livewire::test(EventShow::class, ['org_slug' => $this->org->slug, 'event_slug' => $this->event->slug])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('subdivisionId', $this->zone->id)
+        ->set('quantity', 1)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0))
+        ->call('registerWithoutPaying')
+        ->assertHasNoErrors();
+
+    expect(Order::query()->sole()->verification_code)->toMatch('/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/');
 });

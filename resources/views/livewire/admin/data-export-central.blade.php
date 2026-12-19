@@ -54,7 +54,7 @@
                         Streaming Attendee Master Roster
                     </h3>
                     <p class="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                        The CSV streams rows straight to your download, so large events export without slowing the server. The Excel report adds a styled roster, a revenue dashboard, an offerings audit trail and a day-by-day breakdown. Each custom registration question becomes its own column (e.g. Bus Route, T-Shirt, Dietary).
+                        The CSV streams rows straight to your download, so large events export without slowing the server. The Excel report adds a styled roster, a revenue dashboard, an offerings audit trail and a day-by-day breakdown. Each custom registration question becomes its own column (e.g. Bus Route, T-Shirt, Dietary). Includes payment status, amount paid/due, verification code, and registered/paid timestamps.
                     </p>
                 </div>
 
@@ -93,6 +93,50 @@
                     </svg>
                     <span>Download Excel Analytics Report (.xlsx)</span>
                 </button>
+            </div>
+        </div>
+
+        <!-- Card 1b: Registrations / Orders export (includes awaiting_payment) -->
+        <div class="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5 shadow-2xs flex flex-col justify-between space-y-4 subtle-hover-glow transition md:col-span-2">
+            <div class="space-y-3">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="size-9 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold text-sm">🧾</div>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[var(--bg-subtle)] text-[var(--text-secondary)]">Orders/Registrations CSV</span>
+                </div>
+                <div>
+                    <h3 class="text-sm font-bold text-[var(--text-primary)]">Registrations Export (Paid + Pay Later)</h3>
+                    <p class="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">Export order-level registrations with explicit payment status. Use “Awaiting Payment (Pay Later)” to see who secured a spot but has not paid; paid rows show amount paid and no balance due. Includes verification code, zone, ticket type, and timestamps.</p>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <label class="block text-[11px] font-medium text-[var(--text-secondary)]">
+                        Payment status
+                        <select wire:model.live="paymentStatus" class="mt-1 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)]">
+                            <option value="all">All statuses (includes pay-later)</option>
+                            <option value="paid">Paid</option>
+                            <option value="awaiting_payment">Awaiting Payment (Pay Later)</option>
+                            <option value="pending">Pending Gateway</option>
+                            <option value="requires_review">Requires Review</option>
+                            <option value="failed">Failed</option>
+                            <option value="cancelled">Cancelled</option>
+                            <option value="refunded">Refunded</option>
+                        </select>
+                    </label>
+                    <label class="block text-[11px] font-medium text-[var(--text-secondary)]">
+                        Sort by
+                        <select wire:model.live="sortBy" class="mt-1 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)]">
+                            <option value="registered_desc">Registered (newest)</option>
+                            <option value="registered_asc">Registered (oldest)</option>
+                            <option value="amount_due_desc">Amount due (highest)</option>
+                            <option value="status">Payment status</option>
+                            <option value="zone">Zone</option>
+                        </select>
+                    </label>
+                    <div class="flex items-end gap-2">
+                        <button type="button" wire:click="exportRegistrationsCsv" class="flex-1 py-2.5 px-4 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold hover:opacity-95 transition shadow-2xs press-scale cursor-pointer">Download CSV</button>
+                        <button type="button" wire:click="exportRegistrationsXlsx" class="flex-1 py-2.5 px-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs font-semibold hover:bg-[var(--bg-subtle)] transition shadow-2xs press-scale cursor-pointer">Download Excel (.xlsx)</button>
+                    </div>
+                </div>
+                <p class="text-[10px] text-[var(--text-tertiary)]">“All statuses” includes unpaid pay-later registrations (<code>awaiting_payment</code>). Paid totals remain accurate because amount paid/due are status-based per row.</p>
             </div>
         </div>
 

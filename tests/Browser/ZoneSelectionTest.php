@@ -34,6 +34,14 @@ beforeEach(function (): void {
         'address' => 'Cape Coast',
         'start_at' => '2027-03-06 10:00:00',
     ]);
+    EventZone::query()->create([
+        'organization_id' => $this->org->id,
+        'event_id' => $this->event->id,
+        'subdivision_id' => $this->zoneA->id,
+        'venue' => 'Accra Sports Stadium',
+        'address' => 'Accra',
+        'areas' => 'Sekondi, Tarkwa, Sefwi Bekwai, Cape Coast, Foso, Winneba',
+    ]);
     $this->standard = TicketType::factory()->create([
         'event_id' => $this->event->id,
         'name' => 'Standard',
@@ -71,10 +79,14 @@ test('tapping Zone A then Zone B moves the highlight to B only, and the venue, d
     $unselectedBorder = zone_card_border($page, $this->zoneA->id);
     $requestsBefore = $page->script(LIVEWIRE_REQUESTS);
 
-    $page->click('Zone A');
+    $page->click('[data-ticket="' . $this->standard->id . '"]')->click('Zone A');
     $page
         ->assertChecked("#zone-{$this->zoneA->id}")
         ->assertNotChecked("#zone-{$this->zoneB->id}")
+        ->assertSeeIn(
+            '[data-zone="' . $this->zoneA->id . '"]',
+            'Sekondi, Tarkwa, Sefwi Bekwai, Cape Coast, Foso, Winneba',
+        )
         ->assertSeeIn('[data-zone-name]', 'Zone A')
         ->assertSeeIn('[data-ticket="' . $this->standard->id . '"] [data-seats-left]', '100');
     expect(zone_card_border($page, $this->zoneA->id))->not->toBe($unselectedBorder);
@@ -100,7 +112,7 @@ test('tapping Zone A then Zone B moves the highlight to B only, and the venue, d
 test('the zone list is a radio group the keyboard can drive', function (): void {
     $page = visit('/gmsu/convention');
 
-    $page->click('Zone A')->keys("#zone-{$this->zoneA->id}", 'ArrowDown');
+    $page->click('Standard')->click('Zone A')->keys("#zone-{$this->zoneA->id}", 'ArrowDown');
 
     $page
         ->assertChecked("#zone-{$this->zoneB->id}")
@@ -114,8 +126,8 @@ test('switching GHS 50 to GHS 100 and changing quantity updates the total at onc
     $page = visit('/gmsu/convention');
     $requestsBefore = $page->script(LIVEWIRE_REQUESTS);
 
-    // 50.00 grossed up for the 1.95% Paystack fee.
-    $page->assertSeeIn('[data-total]', 'GHS 51.00');
+    // No ticket pre-selected; select Standard (GHS 50.00 grossed up for the 1.95% Paystack fee).
+    $page->click('[data-ticket="' . $this->standard->id . '"]')->assertSeeIn('[data-total]', 'GHS 51.00');
 
     $page->click('VIP')->assertSeeIn('[data-total]', 'GHS 101.99');
     $page
@@ -130,7 +142,7 @@ test('switching GHS 50 to GHS 100 and changing quantity updates the total at onc
 test('quantity is capped at the seats left in the chosen zone', function (): void {
     $page = visit('/gmsu/convention');
 
-    $page->click('Zone B');
+    $page->click('[data-ticket="' . $this->standard->id . '"]')->click('Zone B');
     foreach (range(1, 6) as $_) {
         $page->click('[aria-label="More tickets"]');
     }
@@ -153,8 +165,10 @@ test('pay sends the choice to the server once, which holds the seats at the tota
         ->type('#customerName', 'Ama Mensah')
         ->type('#customerEmail', 'ama@example.com')
         ->type('#customerPhone', '0244000000')
-        ->click('[data-pay]')
-        ->wait(2);
+        ->click('[data-step-next]')
+        ->wait(0.3);
+    $page->assertSee('Review & confirm')->assertSee('VIP')->assertSee('Zone B')->assertSee('GHS 203.98');
+    $page->click('[data-pay]')->wait(2);
 
     $order = Order::query()->sole();
     expect($order->subdivision_id)
@@ -169,6 +183,7 @@ test('pay sends the choice to the server once, which holds the seats at the tota
 
 test('proceeding without a zone asks for one in the page instead of opening checkout', function (): void {
     visit('/gmsu/convention')
+        ->click('[data-ticket="' . $this->standard->id . '"]')
         ->click('[data-proceed]')
         ->assertSee('Choose your zone to continue.')
         ->assertMissing('[data-checkout-modal]');
@@ -181,12 +196,12 @@ test('a server validation error keeps the checkout open and the buyer\'s choices
         ->click('VIP')
         ->click('Zone B')
         ->click('[data-proceed]')
-        ->click('[data-pay]')
+        ->click('[data-step-next]')
+        ->wait(0.3)
         ->assertSee('Please enter your full name.')
         ->assertVisible('[data-checkout-modal]')
         ->assertChecked("#zone-{$this->zoneB->id}")
-        ->assertSeeIn('[data-total]', 'GHS 101.99')
-        ->assertEnabled('[data-pay]');
+        ->assertSeeIn('[data-total]', 'GHS 101.99');
 
     expect(Order::query()->count())->toBe(0);
 });
@@ -200,11 +215,16 @@ function open_checkout(object $page, string $tier, string $zone, int $quantity =
         $page->click('[aria-label="More tickets"]');
     }
 
-    return $page
+    $page
         ->click('[data-proceed]')
         ->type('#customerName', 'Ama Mensah')
         ->type('#customerEmail', 'ama@example.com')
-        ->type('#customerPhone', '0244000000');
+        ->type('#customerPhone', '0244000000')
+        ->click('[data-step-next]')
+        ->wait(0.3)
+        ->assertSee('Review & confirm');
+
+    return $page;
 }
 
 test('a price change before Pay shows a review message with the new total and keeps the choices', function (): void {

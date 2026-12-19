@@ -70,6 +70,7 @@
                                 <div><dt class="text-xs font-medium uppercase tracking-wide text-amber-800">Name</dt><dd class="font-medium">{{ $order->customer_name }}</dd></div>
                                 <div><dt class="text-xs font-medium uppercase tracking-wide text-amber-800">Ticket</dt><dd class="font-medium">{{ $ticketTypeName ?? 'Ticket' }} × {{ (int) ($order->metadata['quantity'] ?? 1) }}</dd></div>
                                 <div><dt class="text-xs font-medium uppercase tracking-wide text-amber-800">Amount due</dt><dd class="font-medium">GHS {{ number_format((float) $order->gross_amount, 2) }}</dd></div>
+                                <div><dt class="text-xs font-medium uppercase tracking-wide text-amber-800">Registration code</dt><dd class="font-mono text-xs">{{ $order->verification_code ?? $order->reference }}</dd></div>
                                 <div><dt class="text-xs font-medium uppercase tracking-wide text-amber-800">Reference</dt><dd class="font-mono text-xs">{{ $order->reference }}</dd></div>
                             </dl>
                             @if ($canPayNow)
@@ -206,6 +207,7 @@
                     <div class="no-print mb-6 rounded-2xl border border-zinc-200 bg-zinc-50 p-5 text-sm text-zinc-800">
                         <p class="font-semibold">Order summary</p>
                         <dl class="mt-2 grid gap-1">
+                            <div class="flex justify-between"><dt>Registration code</dt><dd class="font-mono text-xs">{{ $order->verification_code ?? $order->reference }}</dd></div>
                             <div class="flex justify-between"><dt>Ticket subtotal</dt><dd>GHS {{ number_format((float) $order->net_amount, 2) }}</dd></div>
                             <div class="flex justify-between"><dt>Platform fee</dt><dd>GHS {{ number_format(max(0, (float) $order->gross_amount - (float) $order->net_amount - (float) $order->fee_amount), 2) }}</dd></div>
                             <div class="flex justify-between"><dt>Processing fee</dt><dd>GHS {{ number_format((float) $order->fee_amount, 2) }}</dd></div>

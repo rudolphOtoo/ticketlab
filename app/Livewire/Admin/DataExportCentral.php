@@ -6,6 +6,8 @@ namespace App\Livewire\Admin;
 
 use App\Exports\AttendeeRoster;
 use App\Exports\EventAnalyticsExport;
+use App\Exports\RegistrationRoster;
+use App\Exports\RegistrationsExport;
 use App\Models\Event;
 use App\Models\Organization;
 use App\Models\User;
@@ -29,6 +31,10 @@ class DataExportCentral extends Component
     public ?int $organizationId = null;
 
     public ?int $selectedEventId = null;
+
+    public string $paymentStatus = 'all';
+
+    public string $sortBy = 'registered_desc';
 
     public function mount(?int $eventId = null): void
     {
@@ -64,6 +70,37 @@ class DataExportCentral extends Component
             },
             $fileName . '.csv',
             ['Content-Type' => 'text/csv; charset=UTF-8'],
+        );
+    }
+
+    public function exportRegistrationsCsv(): StreamedResponse
+    {
+        [$fileName, $roster] = $this->registrationExport();
+
+        return response()->streamDownload(
+            static function () use ($roster): void {
+                $writer = CsvWriter::toOutput();
+
+                foreach ($roster->query()->lazy(500) as $order) {
+                    $writer->addRow($roster->row($order));
+                }
+
+                $writer->close();
+            },
+            $fileName . '.csv',
+            ['Content-Type' => 'text/csv; charset=UTF-8'],
+        );
+    }
+
+    public function exportRegistrationsXlsx(): BinaryFileResponse
+    {
+        [$fileName, $roster, $eventTitle, $zoneScope, $filterLabel] = $this->registrationExportMeta();
+
+        return Excel::download(
+            new RegistrationsExport($roster, $eventTitle, $zoneScope, $filterLabel),
+            $fileName . '.xlsx',
+            \Maatwebsite\Excel\Excel::XLSX,
+            ['Content-Type' => RegistrationsExport::CONTENT_TYPE],
         );
     }
 
@@ -114,6 +151,78 @@ class DataExportCentral extends Component
         ]);
 
         return [$fileName, new AttendeeRoster($orgId, $zoneId, $event?->id), $scope];
+    }
+
+    /**
+     * @return array{string, RegistrationRoster}
+     */
+    private function registrationExport(): array
+    {
+        [$fileName, $roster] = $this->registrationExportMeta();
+
+        return [$fileName, $roster];
+    }
+
+    /**
+     * @return array{string, RegistrationRoster, string, string, string}
+     */
+    private function registrationExportMeta(): array
+    {
+        if ($this->organizationId === null) {
+            abort(403, 'Unauthorized organization context.');
+        }
+
+        $orgId = $this->organizationId;
+        $user = auth()->user();
+        $zoneId = $user?->subdivision_id;
+
+        $event = $this->selectedEventId === null
+            ? null
+            : Event::query()->where('organization_id', $orgId)->whereKey($this->selectedEventId)->first();
+
+        $status = in_array(
+            $this->paymentStatus,
+            ['all', 'paid', 'awaiting_payment', 'pending', 'cancelled', 'refunded', 'requires_review', 'failed'],
+            true,
+        )
+            ? $this->paymentStatus
+            : 'all';
+        $sort = in_array(
+            $this->sortBy,
+            ['registered_desc', 'registered_asc', 'amount_due_desc', 'status', 'zone'],
+            true,
+        )
+            ? $this->sortBy
+            : 'registered_desc';
+        $statusSlug = $status === 'all' ? 'all-statuses' : $status;
+        $fileName =
+            'registrations_'
+            . ($event !== null ? $event->slug : 'all')
+            . '_'
+            . $statusSlug
+            . '_'
+            . now()->format('Y_m_d_His');
+
+        $eventTitle = $event->title ?? 'All events';
+        $zoneScope = $user?->subdivision->name ?? 'All ' . strtolower($user?->zonesLabel() ?? 'Zones');
+        $filterLabel = match ($status) {
+            'paid' => 'Paid',
+            'awaiting_payment' => 'Awaiting Payment (Pay Later)',
+            'pending' => 'Pending Gateway',
+            'cancelled' => 'Cancelled',
+            'refunded' => 'Refunded',
+            'requires_review' => 'Requires Review',
+            'failed' => 'Failed',
+            default => 'All statuses (includes pay-later)',
+        };
+
+        return [
+            $fileName,
+            new RegistrationRoster($orgId, $zoneId, $event?->id, $status, $sort),
+            $eventTitle,
+            $zoneScope,
+            $filterLabel,
+        ];
     }
 
     public function exportJsonBackup(): StreamedResponse

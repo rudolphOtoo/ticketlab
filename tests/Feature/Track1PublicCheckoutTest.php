@@ -218,7 +218,8 @@ test('the checkout flow holds stock and dispatches the paystack payload', functi
         'org_slug' => $this->organization->slug,
         'event_slug' => $this->event->slug,
     ])
-        ->assertSet('ticketTypeId', $this->regularTicket->id)
+        ->assertSet('ticketTypeId', null)
+        ->set('ticketTypeId', $this->regularTicket->id)
         ->set('quantity', 2)
         ->set('subdivisionId', $this->zoneA->id)
         ->set('customerName', 'Ama Mensah')

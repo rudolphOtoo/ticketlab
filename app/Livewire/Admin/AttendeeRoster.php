@@ -41,6 +41,8 @@ class AttendeeRoster extends Component
 
     public string $statusFilter = 'all';
 
+    public string $paymentStatusFilter = 'all';
+
     public string $tierFilter = '';
 
     #[Locked]
@@ -458,6 +460,11 @@ class AttendeeRoster extends Component
 
                 $this->buildQuery($user)->chunk(500, static function ($attendees) use ($writer, $zoneColumn) {
                     foreach ($attendees as $att) {
+                        $order = $att->order;
+                        $status = $order->payment_status;
+                        $isPaid = $status === \App\Enums\OrderStatus::Paid;
+                        $isAwaiting = $status === \App\Enums\OrderStatus::AwaitingPayment;
+                        $gross = round((float) $order->gross_amount, 2);
                         $writer->addRow([
                             'ID' => $att->id,
                             'Name' => self::orNa($att->name),
@@ -465,7 +472,18 @@ class AttendeeRoster extends Component
                             'Phone' => self::orNa($att->phone),
                             $zoneColumn => $att->subdivision ? $att->subdivision->name : 'None',
                             'Ticket Tier' => $att->ticketType->name,
-                            'QR Code' => $att->qr_code_hash,
+                            'Payment Status' => match ($status) {
+                                \App\Enums\OrderStatus::Paid => 'Paid',
+                                \App\Enums\OrderStatus::AwaitingPayment => 'Awaiting Payment (Pay Later)',
+                                \App\Enums\OrderStatus::Pending => 'Pending Payment',
+                                default => ucwords(str_replace('_', ' ', $status->value)),
+                            },
+                            'Amount Paid (GHS)' => $isPaid ? $gross : 0.0,
+                            'Amount Due (GHS)' => $isPaid ? 0.0 : $gross,
+                            'Verification Code' => $isAwaiting ? $order->verification_code ?? '' : '',
+                            'Order Reference' => $order->reference,
+                            'Registered At' => $order->created_at?->format('Y-m-d H:i:s') ?? '',
+                            'QR Code' => $isPaid ? $att->qr_code_hash : 'Not Issued',
                             'Checked In At' => $att->checked_in_at?->format('Y-m-d H:i:s') ?? 'Pending',
                             'Checked In By' => $att->checkedInByUser ? $att->checkedInByUser->name : 'N/A',
                         ]);
@@ -503,7 +521,7 @@ class AttendeeRoster extends Component
      */
     private function buildQuery(?User $user): Builder
     {
-        $query = $this->scopedAttendees($user)->with(['subdivision', 'ticketType', 'checkedInByUser']);
+        $query = $this->scopedAttendees($user)->with(['subdivision', 'ticketType', 'checkedInByUser', 'order']);
 
         // 1. Zone filter (only meaningful for users not already bound to a zone)
         if ($user?->subdivision_id === null) {
@@ -514,10 +532,43 @@ class AttendeeRoster extends Component
             };
         }
 
-        // 2. Status filter
+        // 2. Gate status filter
         match ($this->statusFilter) {
             'checked_in' => $query->whereNotNull('checked_in_at'),
             'pending' => $query->whereNull('checked_in_at'),
+            default => null,
+        };
+
+        // 2b. Payment status filter (explicit)
+        match ($this->paymentStatusFilter) {
+            'paid' => $query->whereHas('order', static fn($q) => $q->where(
+                'payment_status',
+                \App\Enums\OrderStatus::Paid->value,
+            )),
+            'awaiting_payment' => $query->whereHas('order', static fn($q) => $q->where(
+                'payment_status',
+                \App\Enums\OrderStatus::AwaitingPayment->value,
+            )),
+            'pending' => $query->whereHas('order', static fn($q) => $q->where(
+                'payment_status',
+                \App\Enums\OrderStatus::Pending->value,
+            )),
+            'cancelled' => $query->whereHas('order', static fn($q) => $q->where(
+                'payment_status',
+                \App\Enums\OrderStatus::Cancelled->value,
+            )),
+            'refunded' => $query->whereHas('order', static fn($q) => $q->where(
+                'payment_status',
+                \App\Enums\OrderStatus::Refunded->value,
+            )),
+            'failed' => $query->whereHas('order', static fn($q) => $q->where(
+                'payment_status',
+                \App\Enums\OrderStatus::Failed->value,
+            )),
+            'requires_review' => $query->whereHas('order', static fn($q) => $q->where(
+                'payment_status',
+                \App\Enums\OrderStatus::RequiresReview->value,
+            )),
             default => null,
         };
 
