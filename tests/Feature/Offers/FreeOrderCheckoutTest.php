@@ -57,6 +57,7 @@ test('a 100% offer produces a free order and issues tickets without paystack', f
         'org_slug' => $this->organization->slug,
         'event_slug' => $this->event->slug,
     ])
+        ->set('ticketTypeId', $this->regularTicket->id)
         ->set('quantity', 1)
         ->set('subdivisionId', $this->zoneA->id)
         ->set('customerName', 'Ama Mensah')

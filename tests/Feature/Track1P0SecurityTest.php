@@ -196,6 +196,7 @@ test('retrying checkout reuses the session reservation and pending order', funct
         'org_slug' => $this->organization->slug,
         'event_slug' => $this->event->slug,
     ])
+        ->set('ticketTypeId', $this->ticket->id)
         ->set('quantity', 2)
         ->set('subdivisionId', $this->zone->id)
         ->set('customerName', 'Ama Mensah')

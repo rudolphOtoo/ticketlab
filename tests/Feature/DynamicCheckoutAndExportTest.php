@@ -605,8 +605,8 @@ test('per-ticket questions render one grouped section per selected ticket', func
         ->set('ticketTypeId', $this->ticket->id)
         ->set('quantity', 2)
         ->assertSee('Per-ticket answers')
-        ->assertSee('Ticket #1')
-        ->assertSee('Ticket #2')
+        ->assertSee('Ticket 1 details')
+        ->assertSee('Ticket 2 details')
         ->assertSeeHtml('wire:model="customFieldResponses.badge_name__per_attendee.0"')
         ->assertSeeHtml('wire:model="customFieldResponses.badge_name__per_attendee.1"');
 });
