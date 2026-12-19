@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exports;
 
+use App\Enums\OrderStatus;
 use App\Models\Attendee;
 use App\Models\EventFormField;
 use Carbon\CarbonInterface;
@@ -26,8 +27,14 @@ final class AttendeeRoster
         'Ticket Tier',
         'Zone',
         'Price Paid (GHS)',
+        'Amount Paid (GHS)',
+        'Amount Due (GHS)',
         'Order Reference',
-        'Status',
+        'Verification Code',
+        'Payment Status',
+        'Check-in Status',
+        'Registered At',
+        'Paid At',
         'Checked In At',
     ];
 
@@ -77,6 +84,14 @@ final class AttendeeRoster
      */
     public function row(Attendee $attendee): array
     {
+        $order = $attendee->order;
+        $paymentStatus = $order->payment_status;
+        $isPaid = $paymentStatus === OrderStatus::Paid;
+        $isAwaiting = $paymentStatus === OrderStatus::AwaitingPayment;
+        $gross = round((float) $order->gross_amount, 2);
+        $amountPaid = $isPaid ? $gross : 0.0;
+        $amountDue = $isPaid ? 0.0 : $gross;
+
         $row = [
             'Attendee ID' => $attendee->id,
             'Name' => $attendee->name,
@@ -85,13 +100,21 @@ final class AttendeeRoster
             'Ticket Tier' => $attendee->ticketType->name,
             'Zone' => $attendee->subdivision->name ?? 'No zone',
             'Price Paid (GHS)' => round((float) $attendee->ticketType->price, 2),
-            'Order Reference' => $attendee->order->reference,
-            'Status' => $attendee->checked_in_at !== null ? 'Checked-In' : 'Pending',
+            'Amount Paid (GHS)' => $amountPaid,
+            'Amount Due (GHS)' => $amountDue,
+            'Order Reference' => $order->reference,
+            'Verification Code' => $isAwaiting ? $order->verification_code ?? '' : '',
+            'Payment Status' => self::paymentStatusLabel($paymentStatus),
+            'Check-in Status' => $attendee->checked_in_at !== null
+                ? 'Checked-In'
+                : ($isPaid ? 'Pending' : 'Not Issued'),
+            'Registered At' => self::dateValue($order->created_at),
+            'Paid At' => self::dateValue($order->paid_at),
             'Checked In At' => self::checkedInAt($attendee->checked_in_at),
         ];
 
         $custom = is_array($attendee->custom_fields) ? $attendee->custom_fields : [];
-        $orderMetadata = is_array($attendee->order->metadata ?? null) ? $attendee->order->metadata : [];
+        $orderMetadata = is_array($order->metadata ?? null) ? $order->metadata : [];
         $orderCustom = is_array($orderMetadata['custom_fields'] ?? null)
             ? $orderMetadata['custom_fields']
             : (is_array($orderMetadata['form_responses'] ?? null) ? $orderMetadata['form_responses'] : []);
@@ -324,7 +347,26 @@ final class AttendeeRoster
 
     private static function checkedInAt(?CarbonInterface $at): string
     {
-        return $at === null ? 'N/A' : $at->format('Y-m-d H:i:s');
+        return $at === null ? '' : $at->format('Y-m-d H:i:s');
+    }
+
+    private static function dateValue(mixed $value): string
+    {
+        return $value instanceof CarbonInterface ? $value->format('Y-m-d H:i:s') : '';
+    }
+
+    private static function paymentStatusLabel(?OrderStatus $status): string
+    {
+        return match ($status) {
+            OrderStatus::Paid => 'Paid',
+            OrderStatus::AwaitingPayment => 'Awaiting Payment (Pay Later)',
+            OrderStatus::Pending => 'Pending Payment',
+            OrderStatus::RequiresReview => 'Requires Review',
+            OrderStatus::Failed => 'Failed',
+            OrderStatus::Cancelled => 'Cancelled',
+            OrderStatus::Refunded => 'Refunded',
+            default => 'Unknown',
+        };
     }
 
     private static function titleFromKey(string $key): string

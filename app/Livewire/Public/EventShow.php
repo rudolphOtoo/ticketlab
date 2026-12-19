@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Livewire\Public;
 
+use App\Jobs\SendPayLaterRegistrationSms;
 use App\Models\Event;
 use App\Models\EventFormField;
-use App\Models\Offer;
 use App\Models\Order;
 use App\Models\Organization;
 use App\Models\Reservation;
@@ -23,6 +23,7 @@ use App\Services\PaystackFeeCalculator;
 use App\Services\Reservation\TicketReservationService;
 use App\Services\Reservation\TicketSoldOutException;
 use App\Services\Reservation\ZoneCapacity;
+use App\Services\Sms\OrderSmsNotifier;
 use App\Support\OrganizationAvailability;
 use App\Support\ZoneVenue;
 use Illuminate\Contracts\View\View;
@@ -132,13 +133,8 @@ class EventShow extends Component
         $this->eventId = $event->id;
         $this->mountedEvent = $event;
 
-        $defaultTicket = $event
-            ->ticketTypes
-            ->filter(static fn(TicketType $ticket): bool => $ticket->isOnSale() && $ticket->available_quantity > 0)
-            ->sortBy('price')
-            ->first();
-
-        $this->ticketTypeId = $defaultTicket?->id;
+        // No ticket is pre-selected: the buyer must choose a tier explicitly.
+        $this->ticketTypeId = null;
         // No zone is pre-selected: the buyer must choose the zone they attend (and whose account is paid).
         $this->subdivisionId = null;
     }
@@ -302,6 +298,8 @@ class EventShow extends Component
 
             return;
         }
+
+        $this->queuePayLaterSms($order, $event->title);
 
         $this->redirect(route('public.tickets.show', ['order' => $order->reference]), navigate: true);
     }
@@ -489,11 +487,10 @@ class EventShow extends Component
             'orderFormFields' => $orderFormFields,
             'attendeeFormFields' => $attendeeFormFields,
             'maxPerOrder' => self::MAX_PER_ORDER,
-            // The offer code field only shows when this event has at least one currently usable offer code.
-            'hasOffers' => $this->hasOffers($event),
             'customization' => $customization,
             'viewingSpeaker' => $viewingSpeaker,
-        ]);
+            'hasOffers' => $this->hasActiveOffers($event, $organization),
+        ])->title($event->title);
     }
 
     /**
@@ -573,6 +570,7 @@ class EventShow extends Component
                         'name' => $zone->name,
                         'when' => $venue->when(),
                         'place' => $venue->place(),
+                        'areas' => $venue->areasLabel(),
                     ];
                 })->all(),
             ),
@@ -784,6 +782,12 @@ class EventShow extends Component
      */
     private function checkoutTicketType(Event $event, int $ticketTypeId): TicketType
     {
+        if ($ticketTypeId < 1) {
+            throw ValidationException::withMessages([
+                'ticketTypeId' => 'Please select a ticket tier to continue.',
+            ]);
+        }
+
         return (
             $event->ticketTypes()->whereKey($ticketTypeId)->first() ?? throw ValidationException::withMessages([
                 'ticketTypeId' => 'The selected ticket tier is unavailable.',
@@ -1013,6 +1017,8 @@ class EventShow extends Component
             'offer_id' => $offer?->id,
             'currency' => 'GHS',
             'metadata' => [
+                'event_id' => $this->eventId,
+                'event_title' => $this->event()->title,
                 'ticket_type_id' => $ticketType->id,
                 'ticket_type_name' => $ticketType->name,
                 'quantity' => $quantity,
@@ -1301,6 +1307,54 @@ class EventShow extends Component
         return $value === null || $value === '' || $value === [];
     }
 
+    private function queuePayLaterSms(Order $order, string $eventTitle): void
+    {
+        try {
+            if (!(bool) config('sms.enabled', false)) {
+                return;
+            }
+
+            $order->loadMissing('organization');
+
+            $notifier = app(OrderSmsNotifier::class);
+            if (!$notifier->canSendToOrder($order) || !OrderSmsNotifier::canSendPayLater($order)) {
+                return;
+            }
+
+            $queued = \Illuminate\Support\Facades\DB::transaction(static function () use ($order, $eventTitle): bool {
+                $fresh = Order::query()->whereKey($order->id)->lockForUpdate()->first();
+                if ($fresh === null || $fresh->payment_status !== \App\Enums\OrderStatus::AwaitingPayment) {
+                    return false;
+                }
+
+                $metadata = is_array($fresh->metadata) ? $fresh->metadata : [];
+                if (isset($metadata['pay_later_sms_queued_at'])) {
+                    return false;
+                }
+
+                $fresh->forceFill([
+                    'metadata' => [
+                        ...$metadata,
+                        'event_title' => $metadata['event_title'] ?? $eventTitle,
+                        'pay_later_sms_queued_at' => now()->toIso8601String(),
+                    ],
+                ])->save();
+
+                return true;
+            });
+
+            if ($queued) {
+                SendPayLaterRegistrationSms::dispatch($order->id)->onQueue('transactional');
+            }
+        } catch (Throwable $exception) {
+            Log::warning('Pay-later confirmation SMS could not be queued.', [
+                'order_id' => $order->id,
+                'order_reference' => $order->reference,
+                'error' => $exception->getMessage(),
+            ]);
+        }
+    }
+
     /**
      * Reservations are keyed to the browser session; fall back to a one-off id if the session has none yet.
      */
@@ -1386,22 +1440,35 @@ class EventShow extends Component
         return \App\Models\Offer::query()->find($this->appliedOfferId);
     }
 
+    private function hasActiveOffers(Event $event, Organization $organization): bool
+    {
+        if ($this->appliedOfferId !== null) {
+            return true;
+        }
+
+        $now = now();
+
+        return \App\Models\Offer::query()
+            ->where('organization_id', $organization->id)
+            ->where('is_active', true)
+            ->where(static function ($query) use ($event): void {
+                $query->whereNull('event_id')->orWhere('event_id', $event->id);
+            })
+            ->where(static function ($query) use ($now): void {
+                $query->whereNull('starts_at')->orWhere('starts_at', '<=', $now);
+            })
+            ->where(static function ($query) use ($now): void {
+                $query->whereNull('ends_at')->orWhere('ends_at', '>=', $now);
+            })
+            ->where(static function ($query): void {
+                $query->whereNull('max_uses')->orWhereColumn('uses_count', '<', 'max_uses');
+            })
+            ->exists();
+    }
+
     private function offerService(): OfferService
     {
         return app(OfferService::class);
-    }
-
-    /**
-     * True when the organisation has an active, in-date, unused-up offer code that applies to this event.
-     * Offers with no event id apply to every event in the organisation; others apply to their own event only.
-     */
-    private function hasOffers(Event $event): bool
-    {
-        return Offer::query()
-            ->where('organization_id', $event->organization_id)
-            ->where(static fn($q) => $q->whereNull('event_id')->orWhere('event_id', $event->id))
-            ->get()
-            ->contains(static fn(Offer $offer): bool => $offer->isCurrentlyValid());
     }
 
     /**

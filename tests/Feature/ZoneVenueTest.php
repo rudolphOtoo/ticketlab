@@ -89,10 +89,18 @@ test('the online ticket page shows the buyer zone venue', function () {
 });
 
 test('the event page lists every zone with its own venue, and zones without one fall back to the event venue', function () {
+    EventZone::query()
+        ->where('subdivision_id', $this->capeCoast->id)
+        ->update([
+            'areas' => 'Sekondi, Tarkwa, Sefwi Bekwai, Cape Coast, Foso, Winneba',
+        ]);
+
     $this
         ->get('/gmsu/convention')
         ->assertOk()
+        ->assertSee('Cape Coast')
         ->assertSee('UCC Main Auditorium, University of Cape Coast')
+        ->assertSee('(Sekondi, Tarkwa, Sefwi Bekwai, Cape Coast, Foso, Winneba)')
         ->assertSee('Open map')
         ->assertSeeInOrder(['Cape Coast', 'UCC Main Auditorium', 'Kumasi', 'KNUST Great Hall'])
         ->assertDontSee('Campus / Branch');
@@ -107,14 +115,23 @@ test('an organisation admin edits every zone venue', function () {
         ->assertSee('Kumasi')
         ->assertSee('Cape Coast')
         ->set("forms.{$this->kumasi->id}.venue", 'KNUST Great Hall')
+        ->set("forms.{$this->kumasi->id}.areas", "Sekondi, Tarkwa\nSefwi Bekwai,  Cape Coast,, Foso, Winneba")
         ->set("forms.{$this->kumasi->id}.map_url", 'javascript:alert(1)')
         ->call('save', $this->kumasi->id)
         ->assertHasErrors("forms.{$this->kumasi->id}.map_url")
         ->set("forms.{$this->kumasi->id}.map_url", 'https://maps.example.test/knust')
         ->call('save', $this->kumasi->id)
-        ->assertHasNoErrors();
+        ->assertHasNoErrors()
+        ->assertSet("forms.{$this->kumasi->id}.areas", 'Sekondi, Tarkwa, Sefwi Bekwai, Cape Coast, Foso, Winneba');
 
-    expect(EventZone::query()->where('subdivision_id', $this->kumasi->id)->value('venue'))->toBe('KNUST Great Hall');
+    $zone = EventZone::query()->where('subdivision_id', $this->kumasi->id)->firstOrFail();
+
+    expect($zone->venue)
+        ->toBe('KNUST Great Hall')
+        ->and($zone->areas)
+        ->toBe('Sekondi, Tarkwa, Sefwi Bekwai, Cape Coast, Foso, Winneba')
+        ->and($zone->areasList())
+        ->toBe(['Sekondi', 'Tarkwa', 'Sefwi Bekwai', 'Cape Coast', 'Foso', 'Winneba']);
 });
 
 test('a zone admin edits only their own zone venue and is refused for another zone', function () {

@@ -23,5 +23,6 @@
     <p style="margin:20px 0;">
         <a href="{{ $ticketUrl }}" style="display:inline-block;padding:10px 18px;border-radius:10px;background:#18181b;color:#ffffff;text-decoration:none;font-weight:600;font-size:13px;">View passes online</a>
     </p>
-    <p style="margin:0;font-size:12px;color:#71717a;">Order reference: <span style="font-family:monospace;">{{ $order->reference }}</span></p>
+    <p style="margin:0;font-size:12px;color:#71717a;">Registration code: <span style="font-family:monospace;">{{ $order->verification_code ?? $order->reference }}</span></p>
+    <p style="margin:6px 0 0;font-size:12px;color:#71717a;">Order reference: <span style="font-family:monospace;">{{ $order->reference }}</span></p>
 @endsection

@@ -21,6 +21,8 @@ final readonly class ZoneVenue
 
     public ?string $address;
 
+    public ?string $areas;
+
     public ?string $mapUrl;
 
     public CarbonImmutable $startAt;
@@ -34,9 +36,15 @@ final readonly class ZoneVenue
     ) {
         $this->venue = self::filled($details?->venue) ?? $event->venue;
         $this->address = self::filled($details?->address);
+        $this->areas = $details?->areasLabel();
         $this->mapUrl = self::safeUrl($details?->map_url);
         $this->startAt = $details->start_at ?? $event->start_at;
         $this->endAt = $details->end_at ?? $details->start_at ?? $event->end_at;
+    }
+
+    public function areasLabel(): ?string
+    {
+        return $this->areas;
     }
 
     public static function for(Event $event, ?Subdivision $zone): self

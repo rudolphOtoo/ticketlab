@@ -6,6 +6,7 @@ namespace App\Livewire\Ops;
 
 use App\Models\Attendee;
 use App\Models\Event;
+use App\Models\Order;
 use App\Models\Organization;
 use App\Models\Subdivision;
 use App\Models\TicketType;
@@ -63,6 +64,33 @@ class ScannerTerminal extends Component
             'duplicate' => 'play-warning-sound',
             default => 'play-error-sound',
         });
+    }
+
+    public function lookupManualCode(): void
+    {
+        $raw = trim($this->manualSearch);
+
+        if ($raw === '') {
+            $this->scanState = 'invalid';
+            $this->scanResult = self::result(
+                'invalid',
+                'INVALID',
+                'Enter a registration code, order reference, or QR code.',
+            )['payload'];
+
+            return;
+        }
+
+        // Preserve direct QR-hash check-in path (QR hash remains the sole check-in credential).
+        if (preg_match('/^[a-f0-9]{64}$/i', $raw) === 1) {
+            $this->validatePass($raw);
+
+            return;
+        }
+
+        $result = $this->resolveManualCode($raw);
+        $this->scanState = $result['state'];
+        $this->scanResult = $result['payload'];
     }
 
     /**
@@ -209,6 +237,142 @@ class ScannerTerminal extends Component
             ->first();
     }
 
+    /**
+     * @return array{
+     *     state: string,
+     *     payload: array{
+     *         status: string,
+     *         message: string,
+     *         name?: string,
+     *         tier?: string,
+     *         zone?: string,
+     *         venue?: string|null,
+     *         scanned_at?: string,
+     *         order_reference?: string,
+     *         verification_code?: string|null,
+     *         amount_due?: string,
+     *         payment_status?: string
+     *     }
+     * }
+     */
+    private function resolveManualCode(string $code): array
+    {
+        $user = auth()->user();
+        $orgId = $user?->organization_id;
+        $eventId = $this->eventId ?? ActiveEvent::id($orgId);
+        $zoneLabel = $this->zoneLabel($orgId);
+
+        if ($user === null || $orgId === null) {
+            return self::result('invalid', 'INVALID', 'Scanner terminal not bound to an active event or organization.');
+        }
+
+        $normalizedCode = Order::normalizeVerificationCode($code) ?? $code;
+
+        $attendee = $this
+            ->forOrganization(Attendee::query(), $orgId)
+            ->with(['ticketType.event', 'subdivision', 'order'])
+            ->where(static function (Builder $query) use ($code, $normalizedCode): void {
+                $query->where('qr_code_hash', $code)->orWhereHas('order', static function (Builder $orderQuery) use (
+                    $code,
+                    $normalizedCode,
+                ): void {
+                    $orderQuery
+                        ->where('verification_code', $normalizedCode)
+                        ->orWhere('reference', $code)
+                        ->orWhere('reference', $normalizedCode);
+                });
+            })
+            ->when($eventId, static fn(
+                Builder $query,
+                int $event,
+            ) => $query->whereHas('ticketType', static fn(Builder $tier) => $tier->where('event_id', $event)))
+            ->latest('id')
+            ->first();
+
+        if ($attendee !== null) {
+            if ($user->subdivision_id !== null && $attendee->subdivision_id !== $user->subdivision_id) {
+                return self::result('wrong_zone', 'WRONG ZONE', self::wrongZoneMessage($attendee, $zoneLabel));
+            }
+
+            return self::passResult(
+                $attendee->checked_in_at !== null ? 'duplicate' : 'found_paid',
+                $attendee->checked_in_at !== null ? 'ALREADY CHECKED IN' : 'PAID',
+                $attendee,
+                $zoneLabel,
+                $attendee->checked_in_at !== null
+                    ? 'Paid pass already checked in.'
+                    : 'Paid registration found. Scan the QR pass to admit the attendee.',
+            );
+        }
+
+        $order = $this
+            ->forOrganization(Order::query(), $orgId)
+            ->with(['subdivision'])
+            ->where(static function (Builder $query) use ($code, $normalizedCode): void {
+                $query
+                    ->where('verification_code', $normalizedCode)
+                    ->orWhere('reference', $code)
+                    ->orWhere('reference', $normalizedCode);
+            })
+            ->latest('id')
+            ->first();
+
+        if ($order === null) {
+            return self::result(
+                'invalid',
+                'NOT FOUND',
+                'No registration found for this code in this event/organization.',
+            );
+        }
+
+        $orderEventId = is_numeric($order->metadata['event_id'] ?? null) ? (int) $order->metadata['event_id'] : null;
+        if ($eventId !== null && $orderEventId !== null && $orderEventId !== $eventId) {
+            return self::result(
+                'invalid',
+                'NOT FOUND',
+                'No registration found for this code in this event/organization.',
+            );
+        }
+
+        if ($user->subdivision_id !== null && (int) ($order->subdivision_id ?? 0) !== (int) $user->subdivision_id) {
+            return self::result(
+                'wrong_zone',
+                'WRONG ZONE',
+                'This registration belongs to a different ' . strtolower($zoneLabel) . '.',
+            );
+        }
+
+        $status = $order->payment_status->value;
+        $isUnpaid =
+            $order->payment_status === \App\Enums\OrderStatus::AwaitingPayment
+            || $order->payment_status === \App\Enums\OrderStatus::Pending;
+        $ticketName = is_string($order->metadata['ticket_type_name'] ?? null)
+            ? $order->metadata['ticket_type_name']
+            : 'Ticket';
+        $quantity = is_numeric($order->metadata['quantity'] ?? null) ? (int) $order->metadata['quantity'] : 1;
+        $zoneName = $order->subdivision !== null ? $order->subdivision->name : 'No ' . strtolower($zoneLabel);
+        $scannedAt = (string) now()->format('h:i:s A');
+
+        return [
+            'state' => $isUnpaid ? 'unpaid' : 'found_paid',
+            'payload' => [
+                'status' => $isUnpaid ? 'AWAITING PAYMENT' : strtoupper($status),
+                'message' => $isUnpaid
+                    ? 'Registration found but NOT PAID. Do not admit as paid. Collect payment first.'
+                    : 'Order found. No attendee pass is available to check in.',
+                'name' => $order->customer_name,
+                'tier' => $ticketName . ' x' . $quantity,
+                'zone' => $zoneName,
+                'venue' => null,
+                'scanned_at' => $scannedAt,
+                'order_reference' => $order->reference,
+                'verification_code' => $order->verification_code,
+                'amount_due' => 'GHS ' . number_format((float) $order->gross_amount, 2),
+                'payment_status' => $status,
+            ],
+        ];
+    }
+
     private static function wrongZoneMessage(Attendee $attendee, string $zoneLabel): string
     {
         $word = strtoupper($zoneLabel);
@@ -226,7 +390,18 @@ class ScannerTerminal extends Component
     }
 
     /**
-     * @return array{state: string, payload: array<string, string|null>}
+     * @return array{
+     *     state: string,
+     *     payload: array{
+     *         status: string,
+     *         message: string,
+     *         name: string,
+     *         tier: string,
+     *         zone: string,
+     *         venue: string|null,
+     *         scanned_at: string
+     *     }
+     * }
      */
     private static function passResult(
         string $state,
@@ -261,7 +436,7 @@ class ScannerTerminal extends Component
     }
 
     /**
-     * @return array{state: string, payload: array<string, string|null>}
+     * @return array{state: string, payload: array{status: string, message: string}}
      */
     private static function result(string $state, string $status, string $message): array
     {

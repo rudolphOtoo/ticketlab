@@ -152,6 +152,8 @@ test('checkout shows only sections relevant to the selected ticket tier and clea
         ->toBe(1);
 
     $page->type('[data-question-key="company_name"] input', 'Acme Ltd');
+    $page->click('[data-step-next]')->wait(0.3);
+    $page->assertSee('Review & confirm')->assertSee('Company Name')->assertSee('Acme Ltd');
     $page->click('[data-pay]')->wait(2);
 
     $page->assertDontSee('The School Name field is required.')->assertDontSee('The Student ID field is required.');
@@ -230,6 +232,12 @@ test('a buyer can save a registration without holding seats or issuing a pass', 
     $page->script(
         "(() => { const input = document.querySelector('[data-question-key=\"student_id\"] input'); input.value='STU-1'; input.dispatchEvent(new Event('input',{bubbles:true})); input.dispatchEvent(new Event('change',{bubbles:true})); })()",
     );
+    $page->click('[data-step-next]')->wait(0.3);
+    $page
+        ->assertSee('Review & confirm')
+        ->assertSee('Ama Mensah')
+        ->assertSee('ama@example.com')
+        ->assertSee('0244000000');
     $page->assertVisible('[data-register-pay-later]');
 
     $page->click('[data-register-pay-later]')->wait(2);

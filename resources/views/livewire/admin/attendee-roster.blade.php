@@ -128,6 +128,18 @@
                 <option value="pending">Pending Only</option>
             </select>
 
+            <select wire:model.live="paymentStatusFilter"
+                    class="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] focus:outline-hidden cursor-pointer">
+                <option value="all">All Payment Statuses</option>
+                <option value="paid">Paid</option>
+                <option value="awaiting_payment">Awaiting Payment (Pay Later)</option>
+                <option value="pending">Pending Gateway</option>
+                <option value="requires_review">Requires Review</option>
+                <option value="failed">Failed</option>
+                <option value="cancelled">Cancelled</option>
+                <option value="refunded">Refunded</option>
+            </select>
+
             <!-- Ticket Tier Filter -->
             <select wire:model.live="tierFilter"
                     class="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] focus:outline-hidden cursor-pointer">

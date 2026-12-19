@@ -141,6 +141,7 @@ test('SendTicketSms job dispatches formatted message with pass URL to gateway', 
         'organization_id' => $this->org->id,
         'customer_phone' => '0244998877',
         'reference' => 'TL-TEST-9988',
+        'metadata' => ['event_title' => 'Praise Summit'],
     ]);
     Attendee::factory()
         ->count(2)
@@ -157,9 +158,10 @@ test('SendTicketSms job dispatches formatted message with pass URL to gateway', 
         ->once()
         ->withArgs(
             static fn(string $phone, string $body, array $context): bool => (
-                $phone === '0244998877'
+                $phone === '233244998877'
+                && str_contains($body, 'Praise Summit')
                 && str_contains($body, 'TL-TEST-9988')
-                && str_contains($body, 'Charis Ministries')
+                && !str_contains($body, 'Charis Ministries')
                 && str_contains($body, '2 pass(es)')
                 && str_contains($body, 'tickets/TL-TEST-9988')
             ),
@@ -169,4 +171,86 @@ test('SendTicketSms job dispatches formatted message with pass URL to gateway', 
     app()->instance(SmsGatewayInterface::class, $mockGateway);
 
     new SendTicketSms($order->id)->handle($mockGateway);
+});
+
+test('SendTicketSms includes verification code and skips opted out phone', function (): void {
+    config()->set('sms.enabled', true);
+
+    $order = Order::factory()->create([
+        'organization_id' => $this->org->id,
+        'customer_phone' => '233244998877',
+        'reference' => 'TL-TEST-9988',
+        'verification_code' => 'ABCD2345',
+    ]);
+    Attendee::factory()
+        ->count(1)
+        ->create([
+            'organization_id' => $this->org->id,
+            'order_id' => $order->id,
+            'ticket_type_id' => $this->tier->id,
+        ]);
+
+    $mockGateway = Mockery::mock(SmsGatewayInterface::class);
+    $mockGateway->shouldReceive('isEnabled')->andReturn(true);
+    $mockGateway
+        ->shouldReceive('send')
+        ->once()
+        ->withArgs(
+            static fn(string $phone, string $body): bool => (
+                str_contains($body, 'ABCD2345')
+                && str_contains($body, 'TL-TEST-9988')
+                && str_contains($body, 'tickets/TL-TEST-9988')
+            ),
+        )
+        ->andReturn(true);
+    app()->instance(SmsGatewayInterface::class, $mockGateway);
+
+    new SendTicketSms($order->id)->handle($mockGateway, app(\App\Services\Sms\OrderSmsNotifier::class));
+
+    \App\Models\SmsOptOut::query()->create([
+        'organization_id' => $this->org->id,
+        'phone' => '233244998877',
+        'opted_out_at' => now(),
+    ]);
+    $mockGateway2 = Mockery::mock(SmsGatewayInterface::class);
+    $mockGateway2->shouldReceive('isEnabled')->andReturn(true);
+    $mockGateway2->shouldNotReceive('send');
+    new SendTicketSms($order->id)->handle($mockGateway2, app(\App\Services\Sms\OrderSmsNotifier::class));
+});
+
+test('SendTicketSms falls back to organization name when event title is missing', function (): void {
+    config()->set('sms.enabled', true);
+
+    $this->event->forceFill(['title' => ''])->save();
+
+    $order = Order::factory()->create([
+        'organization_id' => $this->org->id,
+        'customer_phone' => '233244998877',
+        'reference' => 'TL-TEST-0001',
+        'metadata' => [],
+    ]);
+    Attendee::factory()
+        ->count(1)
+        ->create([
+            'organization_id' => $this->org->id,
+            'order_id' => $order->id,
+            'ticket_type_id' => $this->tier->id,
+        ]);
+
+    $mockGateway = Mockery::mock(SmsGatewayInterface::class);
+    $mockGateway->shouldReceive('isEnabled')->andReturn(true);
+    $mockGateway
+        ->shouldReceive('send')
+        ->once()
+        ->withArgs(
+            static fn(string $phone, string $body): bool => (
+                str_contains($body, 'Charis Ministries')
+                && str_contains($body, 'TL-TEST-0001')
+                && !str_contains($body, 'Praise Summit')
+            ),
+        )
+        ->andReturn(true);
+    app()->instance(SmsGatewayInterface::class, $mockGateway);
+
+    new SendTicketSms($order->id)->handle($mockGateway, app(\App\Services\Sms\OrderSmsNotifier::class));
 });
