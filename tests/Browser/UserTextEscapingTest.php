@@ -127,7 +127,11 @@ test('the event page and its navbar show organiser text as text', function (): v
     $page->assertSee(NAME)->assertSee(BREAKOUT);
 
     // The page's own scripts still work: choosing the zone updates the summary without a request.
-    $page->click('[data-zone="' . $this->zone->id . '"]')->assertSeeIn('[data-zone-name]', NAME);
+    $page->click('[data-ticket="' . $this->tier->id . '"]');
+    $page->wait(0.5);
+    $page->click('[data-zone="' . $this->zone->id . '"]');
+    $page->wait(0.5);
+    $page->assertSeeIn('[data-zone-name]', NAME);
     assert_text_is_inert($page);
 });
 
