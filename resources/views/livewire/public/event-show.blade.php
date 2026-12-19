@@ -483,12 +483,28 @@
                                 <button
                                     type="button"
                                     x-show="!showOffer"
+                                    x-transition:enter="transition ease-out duration-150 motion-reduce:transition-none"
+                                    x-transition:enter-start="opacity-0 -translate-y-0.5"
+                                    x-transition:enter-end="opacity-100 translate-y-0"
+                                    x-transition:leave="transition ease-in duration-100 motion-reduce:transition-none"
+                                    x-transition:leave-start="opacity-100"
+                                    x-transition:leave-end="opacity-0"
                                     @click="showOffer = true; $nextTick(() => $refs.offerCode?.focus())"
                                     class="text-xs font-semibold text-[var(--text-secondary)] underline decoration-[var(--border-hairline)] underline-offset-2 hover:text-[var(--text-primary)]"
                                 >
                                     Have a code?
                                 </button>
-                                <div x-show="showOffer" x-cloak class="space-y-2">
+                                <div
+                                    x-show="showOffer"
+                                    x-cloak
+                                    x-transition:enter="transition ease-out duration-200 motion-reduce:transition-none"
+                                    x-transition:enter-start="opacity-0 -translate-y-1"
+                                    x-transition:enter-end="opacity-100 translate-y-0"
+                                    x-transition:leave="transition ease-in duration-150 motion-reduce:transition-none"
+                                    x-transition:leave-start="opacity-100 translate-y-0"
+                                    x-transition:leave-end="opacity-0 -translate-y-1"
+                                    class="space-y-2 motion-reduce:transform-none"
+                                >
                                     <div class="flex gap-2">
                                         <input x-ref="offerCode" type="text" wire:model="offerCode" placeholder="Offer code" class="min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs" />
                                         <button type="button" wire:click="applyOffer" class="rounded-xl border border-[var(--border-hairline)] px-3 py-2 text-xs font-semibold">Apply</button>
@@ -549,6 +565,12 @@
     <div
         x-show="open"
         x-cloak
+        x-transition:enter="transition ease-out duration-150 motion-reduce:transition-none"
+        x-transition:enter-start="opacity-0"
+        x-transition:enter-end="opacity-100"
+        x-transition:leave="transition ease-in duration-150 motion-reduce:transition-none"
+        x-transition:leave-start="opacity-100"
+        x-transition:leave-end="opacity-0"
         @keydown.escape.window="open = false"
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs overflow-y-auto"
         data-checkout-modal
@@ -560,7 +582,14 @@
             @click.outside="if (! paying) open = false"
             x-trap.noscroll="open"
             data-checkout-modal-panel
-            class="w-full max-w-lg rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl sm:p-8 space-y-5 my-8 max-h-[90vh] overflow-y-auto animate-physical-modal motion-reduce:animate-none"
+            x-show="open"
+            x-transition:enter="transition ease-out duration-200 motion-reduce:transition-none"
+            x-transition:enter-start="opacity-0 translate-y-2 scale-95"
+            x-transition:enter-end="opacity-100 translate-y-0 scale-100"
+            x-transition:leave="transition ease-in duration-150 motion-reduce:transition-none"
+            x-transition:leave-start="opacity-100 translate-y-0 scale-100"
+            x-transition:leave-end="opacity-0 translate-y-1 scale-95"
+            class="w-full max-w-lg rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl sm:p-8 space-y-5 my-8 max-h-[90vh] overflow-y-auto motion-reduce:transform-none"
         >
                 <div class="flex items-start justify-between gap-4">
                     <div class="min-w-0">
@@ -585,16 +614,19 @@
 
                 <div class="space-y-2" aria-hidden="true">
                     <div class="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-                        <div class="h-full rounded-full bg-[var(--color-primary)] transition-[width] duration-300 motion-reduce:transition-none" :style="`width:${progressPct()}%`"></div>
+                        <div class="h-full rounded-full bg-[var(--color-primary)] transition-[width] duration-200 ease-out motion-reduce:transition-none" :style="`width:${progressPct()}%`"></div>
                     </div>
                     <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                         <template x-for="(step, index) in steps()" :key="step.key">
                             <button type="button"
                                     @click="index < stepIndex ? goToStep(index) : null"
                                     :disabled="index > stepIndex"
-                                    class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors motion-reduce:transition-none disabled:cursor-default"
-                                    :class="index === stepIndex ? 'border-[var(--border-focused)] bg-[var(--bg-subtle)] text-[var(--text-primary)]' : (stepIsComplete(index) ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 cursor-pointer hover:opacity-80' : 'border-[var(--border-hairline)] text-[var(--text-tertiary)]')">
-                                <svg x-show="stepIsComplete(index)" class="size-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                                    class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap transition-all duration-200 ease-out motion-reduce:transition-none disabled:cursor-default"
+                                    :class="index === stepIndex ? 'border-[var(--border-focused)] bg-[var(--bg-subtle)] text-[var(--text-primary)] scale-[1.01]' : (stepIsComplete(index) ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 cursor-pointer hover:opacity-80' : 'border-[var(--border-hairline)] text-[var(--text-tertiary)]')">
+                                <span class="inline-flex size-3 items-center justify-center">
+                                    <svg x-show="stepIsComplete(index)" x-transition:enter="transition ease-out duration-150 motion-reduce:transition-none" x-transition:enter-start="opacity-0 scale-75" x-transition:enter-end="opacity-100 scale-100" x-cloak class="size-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                                    <span x-show="!stepIsComplete(index)" class="size-1.5 rounded-full" :class="index === stepIndex ? 'bg-[var(--text-primary)]' : 'bg-[var(--text-tertiary)]/50'"></span>
+                                </span>
                                 <span x-text="step.label || (index + 1)"></span>
                             </button>
                         </template>
@@ -636,10 +668,10 @@
                             [data-step-direction] [data-step-panel].step-enter-start,
                             [data-step-direction] [data-step-panel].step-enter-end,
                             [data-step-direction] [data-step-panel].step-leave-start,
-                            [data-step-direction] [data-step-panel].step-leave-end { transform:none !important; }
+                            [data-step-direction] [data-step-panel].step-leave-end { transform:none !important; opacity:1 !important; }
                         }
                     </style>
-                    <div x-show="currentStep().kind === 'contact'" x-transition:enter="transition ease-out duration-200" x-transition:enter-start="step-enter-start" x-transition:enter-end="step-enter-end" x-transition:leave="transition ease-in duration-150" x-transition:leave-start="step-leave-start" x-transition:leave-end="step-leave-end" class="space-y-4 motion-reduce:transition-none" data-step="contact" data-step-panel>
+                    <div x-show="currentStep().kind === 'contact'" x-transition:enter="transition ease-out duration-180" x-transition:enter-start="step-enter-start" x-transition:enter-end="step-enter-end" x-transition:leave="transition ease-in duration-140" x-transition:leave-start="step-leave-start" x-transition:leave-end="step-leave-end" class="space-y-4 motion-reduce:transition-none" data-step="contact" data-step-panel>
                         <div>
                             <label for="customerName" class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Full Name <span class="text-rose-500">*</span></label>
                             <input
@@ -724,7 +756,7 @@
                         @if ($unsectionedOrder->isNotEmpty() || $unsectionedAttendee->isNotEmpty())
                             <section
                                 x-show="currentStep().kind === 'unsectioned'"
-                                x-transition:enter="transition ease-out duration-200" x-transition:enter-start="step-enter-start" x-transition:enter-end="step-enter-end" x-transition:leave="transition ease-in duration-150" x-transition:leave-start="step-leave-start" x-transition:leave-end="step-leave-end"
+                                x-transition:enter="transition ease-out duration-180" x-transition:enter-start="step-enter-start" x-transition:enter-end="step-enter-end" x-transition:leave="transition ease-in duration-140" x-transition:leave-start="step-leave-start" x-transition:leave-end="step-leave-end"
                                 x-cloak
                                 class="space-y-4 motion-reduce:transition-none"
                                 data-step="unsectioned"
@@ -780,7 +812,7 @@
                             <section
                                 wire:key="section-step-{{ $section->id }}"
                                 x-show="currentStep().kind === 'section' && currentStep().sectionId === {{ $section->id }}"
-                                x-transition:enter="transition ease-out duration-200" x-transition:enter-start="step-enter-start" x-transition:enter-end="step-enter-end" x-transition:leave="transition ease-in duration-150" x-transition:leave-start="step-leave-start" x-transition:leave-end="step-leave-end"
+                                x-transition:enter="transition ease-out duration-180" x-transition:enter-start="step-enter-start" x-transition:enter-end="step-enter-end" x-transition:leave="transition ease-in duration-140" x-transition:leave-start="step-leave-start" x-transition:leave-end="step-leave-end"
                                 x-cloak
                                 class="space-y-4 motion-reduce:transition-none"
                                 data-step="section-{{ $section->id }}"
@@ -836,7 +868,7 @@
 
                     <section
                         x-show="currentStep().kind === 'review'"
-                        x-transition:enter="transition ease-out duration-200" x-transition:enter-start="step-enter-start" x-transition:enter-end="step-enter-end" x-transition:leave="transition ease-in duration-150" x-transition:leave-start="step-leave-start" x-transition:leave-end="step-leave-end"
+                        x-transition:enter="transition ease-out duration-180" x-transition:enter-start="step-enter-start" x-transition:enter-end="step-enter-end" x-transition:leave="transition ease-in duration-140" x-transition:leave-start="step-leave-start" x-transition:leave-end="step-leave-end"
                         x-cloak
                         class="space-y-4 motion-reduce:transition-none"
                         data-step="review"

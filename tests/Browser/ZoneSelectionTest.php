@@ -83,7 +83,10 @@ test('tapping Zone A then Zone B moves the highlight to B only, and the venue, d
     $page
         ->assertChecked("#zone-{$this->zoneA->id}")
         ->assertNotChecked("#zone-{$this->zoneB->id}")
-        ->assertSeeIn('[data-zone="' . $this->zoneA->id . '"]', 'Sekondi, Tarkwa, Sefwi Bekwai, Cape Coast, Foso, Winneba')
+        ->assertSeeIn(
+            '[data-zone="' . $this->zoneA->id . '"]',
+            'Sekondi, Tarkwa, Sefwi Bekwai, Cape Coast, Foso, Winneba',
+        )
         ->assertSeeIn('[data-zone-name]', 'Zone A')
         ->assertSeeIn('[data-ticket="' . $this->standard->id . '"] [data-seats-left]', '100');
     expect(zone_card_border($page, $this->zoneA->id))->not->toBe($unselectedBorder);
