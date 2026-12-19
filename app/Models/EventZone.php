@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $subdivision_id
  * @property string|null $venue
  * @property string|null $address
+ * @property string|null $areas
  * @property string|null $map_url
  * @property string|null $whatsapp_group_link
  * @property CarbonImmutable|null $start_at
@@ -37,6 +38,7 @@ class EventZone extends Model
         'subdivision_id',
         'venue',
         'address',
+        'areas',
         'map_url',
         'whatsapp_group_link',
         'start_at',
@@ -49,6 +51,53 @@ class EventZone extends Model
             'start_at' => 'datetime',
             'end_at' => 'datetime',
         ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function normalizeAreas(?string $value): array
+    {
+        if ($value === null || trim($value) === '') {
+            return [];
+        }
+
+        $parts = preg_split('/[\n,]+/', $value) ?: [];
+        $areas = [];
+
+        foreach ($parts as $part) {
+            $area = trim($part);
+
+            if ($area === '' || in_array($area, $areas, true)) {
+                continue;
+            }
+
+            $areas[] = $area;
+        }
+
+        return $areas;
+    }
+
+    public static function normalizeAreasInput(?string $value): ?string
+    {
+        $areas = self::normalizeAreas($value);
+
+        return $areas === [] ? null : implode(', ', $areas);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function areasList(): array
+    {
+        return self::normalizeAreas($this->areas);
+    }
+
+    public function areasLabel(): ?string
+    {
+        $areas = $this->areasList();
+
+        return $areas === [] ? null : implode(', ', $areas);
     }
 
     /**

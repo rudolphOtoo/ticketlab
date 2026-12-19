@@ -206,6 +206,7 @@
                                         $defaultPlace = $event->venue;
                                         $showWhen = filled($zv->when()) && $zv->when() !== $defaultWhen;
                                         $showPlace = filled($zv->place()) && $zv->place() !== $defaultPlace;
+                                        $areasLabel = $zv->areasLabel();
                                     @endphp
                                     <li wire:key="zone-{{ $zone->id }}" class="min-w-0">
                                         <label
@@ -221,21 +222,32 @@
                                                 x-model.number="zoneId"
                                                 @checked((int) $subdivisionId === $zone->id)
                                             />
-                                            <span aria-hidden="true" class="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-input)] text-[var(--color-primary-fg)] group-has-checked/zone:border-[var(--color-primary)] group-has-checked/zone:bg-[var(--color-primary)]">
-                                                <svg class="size-2.5 opacity-0 group-has-checked/zone:opacity-100" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.704 5.29a1 1 0 010 1.42l-7.5 7.5a1 1 0 01-1.42 0l-3-3a1 1 0 111.42-1.42l2.29 2.29 6.79-6.79a1 1 0 011.42 0z" clip-rule="evenodd"/></svg>
+                                            <span aria-hidden="true" class="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-input)] text-[var(--text-secondary)] group-has-checked/zone:border-[var(--color-primary)] group-has-checked/zone:bg-[var(--color-primary)] group-has-checked/zone:text-[var(--color-primary-fg)]">
+                                                <svg class="size-3" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                                    <path fill-rule="evenodd" d="M9.69 2.104a.75.75 0 01.62 0l5.25 2.333a.75.75 0 01.44.684V8.5c0 4.064-2.676 6.77-5.73 8.327a.75.75 0 01-.68 0C6.556 15.27 3.88 12.564 3.88 8.5V5.12a.75.75 0 01.44-.683l5.37-2.334zM10 4.066 5.38 6.071V8.5c0 3.09 1.93 5.342 4.62 6.784 2.69-1.442 4.62-3.693 4.62-6.784V6.07L10 4.066z" clip-rule="evenodd"/>
+                                                    <path d="M10 6.25a1.75 1.75 0 100 3.5 1.75 1.75 0 000-3.5zM7.25 12a2.75 2.75 0 015.5 0v.25H7.25V12z"/>
+                                                </svg>
                                             </span>
                                             <span class="min-w-0 flex-1">
                                                 <span class="flex items-start justify-between gap-2">
-                                                    <span class="block min-w-0 break-words font-semibold leading-4 text-[var(--text-primary)]">{{ $zone->name }}</span>
-                                                    <span class="hidden shrink-0 rounded-full bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] group-has-checked/zone:inline-flex">Selected</span>
+                                                    <span class="block min-w-0 break-words text-sm font-bold leading-5 text-[var(--text-primary)]">{{ $zone->name }}</span>
+                                                    <span aria-hidden="true" class="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-input)] text-[var(--color-primary-fg)] group-has-checked/zone:border-[var(--color-primary)] group-has-checked/zone:bg-[var(--color-primary)]">
+                                                        <svg class="size-2.5 opacity-0 group-has-checked/zone:opacity-100" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.704 5.29a1 1 0 010 1.42l-7.5 7.5a1 1 0 01-1.42 0l-3-3a1 1 0 111.42-1.42l2.29 2.29 6.79-6.79a1 1 0 011.42 0z" clip-rule="evenodd"/></svg>
+                                                    </span>
                                                 </span>
+                                                @if ($showPlace)
+                                                    <span class="mt-1 flex min-w-0 items-start gap-1.5 text-[11px] leading-4 text-[var(--text-secondary)]">
+                                                        <span aria-hidden="true" class="shrink-0">📍</span>
+                                                        <span class="min-w-0 break-words">{{ $zv->place() }}</span>
+                                                    </span>
+                                                @endif
+                                                @if ($areasLabel)
+                                                    <span class="mt-1 block break-words text-[11px] leading-4 text-[var(--text-secondary)]">({{ $areasLabel }})</span>
+                                                @endif
                                                 @if ($showWhen)
                                                     <span class="mt-1 block break-words text-[11px] leading-4 text-[var(--text-secondary)]">{{ $zv->when() }}</span>
                                                 @endif
-                                                @if ($showPlace)
-                                                    <span class="mt-0.5 block break-words text-[11px] leading-4 text-[var(--text-secondary)]">📍 {{ $zv->place() }}</span>
-                                                @endif
-                                                @if (! $showWhen && ! $showPlace)
+                                                @if (! $showWhen && ! $showPlace && ! $areasLabel)
                                                     <span class="mt-1 block text-[11px] text-[var(--text-tertiary)]">Uses the main event schedule</span>
                                                 @endif
                                             </span>

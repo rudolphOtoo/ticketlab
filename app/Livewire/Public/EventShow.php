@@ -570,6 +570,7 @@ class EventShow extends Component
                         'name' => $zone->name,
                         'when' => $venue->when(),
                         'place' => $venue->place(),
+                        'areas' => $venue->areasLabel(),
                     ];
                 })->all(),
             ),

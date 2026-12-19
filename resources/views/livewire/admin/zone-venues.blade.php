@@ -45,6 +45,13 @@
                     </div>
 
                     <div>
+                        <label for="areas-{{ $zone->id }}" class="{{ $labelClass }}">Areas / Dioceses</label>
+                        <textarea id="areas-{{ $zone->id }}" rows="2" wire:model="forms.{{ $zone->id }}.areas" placeholder="Sekondi, Tarkwa, Sefwi Bekwai, Cape Coast" class="{{ $inputClass }}"></textarea>
+                        <p class="mt-1 text-[11px] text-[var(--text-tertiary)]">Comma- or line-separated. Shown on the public zone card.</p>
+                        @error("forms.{$zone->id}.areas") <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror
+                    </div>
+
+                    <div>
                         <label for="map-{{ $zone->id }}" class="{{ $labelClass }}">Map link</label>
                         <input id="map-{{ $zone->id }}" type="url" wire:model="forms.{{ $zone->id }}.map_url" placeholder="https://maps.google.com/…" class="{{ $inputClass }}" />
                         @error("forms.{$zone->id}.map_url") <p class="mt-1 text-xs text-rose-500">{{ $message }}</p> @enderror

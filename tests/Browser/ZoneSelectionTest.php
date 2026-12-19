@@ -34,6 +34,14 @@ beforeEach(function (): void {
         'address' => 'Cape Coast',
         'start_at' => '2027-03-06 10:00:00',
     ]);
+    EventZone::query()->create([
+        'organization_id' => $this->org->id,
+        'event_id' => $this->event->id,
+        'subdivision_id' => $this->zoneA->id,
+        'venue' => 'Accra Sports Stadium',
+        'address' => 'Accra',
+        'areas' => 'Sekondi, Tarkwa, Sefwi Bekwai, Cape Coast, Foso, Winneba',
+    ]);
     $this->standard = TicketType::factory()->create([
         'event_id' => $this->event->id,
         'name' => 'Standard',
@@ -75,6 +83,7 @@ test('tapping Zone A then Zone B moves the highlight to B only, and the venue, d
     $page
         ->assertChecked("#zone-{$this->zoneA->id}")
         ->assertNotChecked("#zone-{$this->zoneB->id}")
+        ->assertSeeIn('[data-zone="' . $this->zoneA->id . '"]', 'Sekondi, Tarkwa, Sefwi Bekwai, Cape Coast, Foso, Winneba')
         ->assertSeeIn('[data-zone-name]', 'Zone A')
         ->assertSeeIn('[data-ticket="' . $this->standard->id . '"] [data-seats-left]', '100');
     expect(zone_card_border($page, $this->zoneA->id))->not->toBe($unselectedBorder);
