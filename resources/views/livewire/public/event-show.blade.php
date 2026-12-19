@@ -225,15 +225,15 @@
                                                 <svg class="size-2.5 opacity-0 group-has-checked/zone:opacity-100" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.704 5.29a1 1 0 010 1.42l-7.5 7.5a1 1 0 01-1.42 0l-3-3a1 1 0 111.42-1.42l2.29 2.29 6.79-6.79a1 1 0 011.42 0z" clip-rule="evenodd"/></svg>
                                             </span>
                                             <span class="min-w-0 flex-1">
-                                                <span class="flex items-center justify-between gap-2">
-                                                    <span class="block truncate font-semibold text-[var(--text-primary)]">{{ $zone->name }}</span>
+                                                <span class="flex items-start justify-between gap-2">
+                                                    <span class="block min-w-0 break-words font-semibold leading-4 text-[var(--text-primary)]">{{ $zone->name }}</span>
                                                     <span class="hidden shrink-0 rounded-full bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] group-has-checked/zone:inline-flex">Selected</span>
                                                 </span>
                                                 @if ($showWhen)
-                                                    <span class="mt-1 block truncate text-[11px] text-[var(--text-secondary)]">{{ $zv->when() }}</span>
+                                                    <span class="mt-1 block break-words text-[11px] leading-4 text-[var(--text-secondary)]">{{ $zv->when() }}</span>
                                                 @endif
                                                 @if ($showPlace)
-                                                    <span class="mt-0.5 block truncate text-[11px] text-[var(--text-secondary)]">📍 {{ $zv->place() }}</span>
+                                                    <span class="mt-0.5 block break-words text-[11px] leading-4 text-[var(--text-secondary)]">📍 {{ $zv->place() }}</span>
                                                 @endif
                                                 @if (! $showWhen && ! $showPlace)
                                                     <span class="mt-1 block text-[11px] text-[var(--text-tertiary)]">Uses the main event schedule</span>
@@ -426,45 +426,7 @@
                     </div>
                 @endif
 
-                <!-- Event Information Overview: only show zone-specific details not already surfaced above. -->
-                @php
-                    $defaultWhen = $event->start_at->format('D, j M Y') . ' · ' . $event->start_at->format('g:i A');
-                    $defaultPlace = $event->venue;
-                    $zoneInfoCards = $subdivisions->map(function ($zone) use ($zoneVenues, $defaultWhen, $defaultPlace) {
-                        $zv = $zoneVenues[$zone->id] ?? null;
-                        $when = $zv?->when();
-                        $place = $zv?->place();
-                        $showWhen = filled($when) && $when !== $defaultWhen;
-                        $showPlace = filled($place) && $place !== $defaultPlace;
-                        $hasExtra = $showWhen || $showPlace || filled($zv?->mapUrl);
 
-                        return ['zone' => $zone, 'zv' => $zv, 'showWhen' => $showWhen, 'showPlace' => $showPlace, 'when' => $when, 'place' => $place, 'hasExtra' => $hasExtra];
-                    })->filter(static fn (array $card): bool => $card['hasExtra'])->values();
-                @endphp
-                @if ($zoneInfoCards->isNotEmpty())
-                    <div class="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-md sm:p-8 space-y-4">
-                        <div>
-                            <h2 class="text-xl font-bold tracking-tight text-[var(--text-primary)]">{{ $organization->subdivision_label }} details</h2>
-                            <p class="mt-1 text-xs text-[var(--text-secondary)]">Only locations or times that differ from the main event are listed here.</p>
-                        </div>
-                        <div class="grid gap-2.5 sm:grid-cols-2">
-                            @foreach ($zoneInfoCards as $card)
-                                <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 p-3.5">
-                                    <p class="text-xs font-bold text-[var(--text-primary)]">{{ $card['zone']->name }}</p>
-                                    @if ($card['showWhen'])
-                                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">{{ $card['when'] }}</p>
-                                    @endif
-                                    @if ($card['showPlace'])
-                                        <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">📍 {{ $card['place'] }}</p>
-                                    @endif
-                                    @if ($card['zv']?->mapUrl)
-                                        <a href="{{ $card['zv']->mapUrl }}" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex text-[11px] font-semibold text-[var(--text-secondary)] underline decoration-[var(--border-hairline)] underline-offset-2 hover:text-[var(--text-primary)]">Open map</a>
-                                    @endif
-                                </div>
-                            @endforeach
-                        </div>
-                    </div>
-                @endif
             </section>
 
             <!-- Order Summary Sticky Card (Right Rail): worked out in the browser from the same fee formula as the server -->
@@ -504,16 +466,28 @@
                             </div>
                         @endif
 
-                        <div class="space-y-2">
-                            <div class="flex gap-2">
-                                <input type="text" wire:model="offerCode" placeholder="Offer code" class="flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs" />
-                                <button type="button" wire:click="applyOffer" class="rounded-xl border border-[var(--border-hairline)] px-3 py-2 text-xs font-semibold">Apply</button>
-                                @if ($appliedOfferId !== null)
-                                    <button type="button" wire:click="removeOffer" class="rounded-xl border border-rose-500/40 px-3 py-2 text-xs font-semibold text-rose-600">Remove</button>
-                                @endif
+                        @if ($hasOffers)
+                            <div class="space-y-2" x-data="{ showOffer: @js($appliedOfferId !== null || $errors->has('offerCode')) }">
+                                <button
+                                    type="button"
+                                    x-show="!showOffer"
+                                    @click="showOffer = true; $nextTick(() => $refs.offerCode?.focus())"
+                                    class="text-xs font-semibold text-[var(--text-secondary)] underline decoration-[var(--border-hairline)] underline-offset-2 hover:text-[var(--text-primary)]"
+                                >
+                                    Have a code?
+                                </button>
+                                <div x-show="showOffer" x-cloak class="space-y-2">
+                                    <div class="flex gap-2">
+                                        <input x-ref="offerCode" type="text" wire:model="offerCode" placeholder="Offer code" class="min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs" />
+                                        <button type="button" wire:click="applyOffer" class="rounded-xl border border-[var(--border-hairline)] px-3 py-2 text-xs font-semibold">Apply</button>
+                                        @if ($appliedOfferId !== null)
+                                            <button type="button" wire:click="removeOffer" class="rounded-xl border border-rose-500/40 px-3 py-2 text-xs font-semibold text-rose-600">Remove</button>
+                                        @endif
+                                    </div>
+                                    @error('offerCode') <p class="text-xs text-rose-500">{{ $message }}</p> @enderror
+                                </div>
                             </div>
-                            @error('offerCode') <p class="text-xs text-rose-500">{{ $message }}</p> @enderror
-                        </div>
+                        @endif
 
                         <dl class="space-y-2 text-xs">
                             <div class="flex justify-between text-[var(--text-secondary)]">
@@ -580,10 +554,11 @@
                     <div class="min-w-0">
                         <p class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]" data-step-indicator>
                             Step <span x-text="stepIndex + 1"></span> of <span x-text="stepCount()"></span>
+                            <span class="normal-case tracking-normal text-[var(--text-secondary)]">· <span x-text="currentStep().label || currentStep().title"></span></span>
                         </p>
                         <h3 id="checkout-title" class="text-lg font-bold text-[var(--text-primary)]" x-text="currentStep().title">Your details</h3>
                         <p class="text-xs text-[var(--text-secondary)] mt-0.5">
-                            <span x-text="ticket?.name"></span> • <span x-text="quantity"></span> ticket(s)
+                            <span x-text="ticket?.name"></span> • <span x-text="quantity"></span> ticket(s)<template x-if="zone"><span> • <span x-text="zone.name"></span></span></template>
                         </p>
                     </div>
                     <button
@@ -602,11 +577,14 @@
                     </div>
                     <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                         <template x-for="(step, index) in steps()" :key="step.key">
-                            <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors motion-reduce:transition-none"
-                                  :class="index === stepIndex ? 'border-[var(--border-focused)] bg-[var(--bg-subtle)] text-[var(--text-primary)]' : (stepIsComplete(index) ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-[var(--border-hairline)] text-[var(--text-tertiary)]')">
+                            <button type="button"
+                                    @click="index < stepIndex ? goToStep(index) : null"
+                                    :disabled="index > stepIndex"
+                                    class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors motion-reduce:transition-none disabled:cursor-default"
+                                    :class="index === stepIndex ? 'border-[var(--border-focused)] bg-[var(--bg-subtle)] text-[var(--text-primary)]' : (stepIsComplete(index) ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 cursor-pointer hover:opacity-80' : 'border-[var(--border-hairline)] text-[var(--text-tertiary)]')">
                                 <svg x-show="stepIsComplete(index)" class="size-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
-                                <span x-text="index + 1"></span>
-                            </span>
+                                <span x-text="step.label || (index + 1)"></span>
+                            </button>
                         </template>
                     </div>
                 </div>
@@ -685,7 +663,7 @@
                             </div>
 
                             <div>
-                                <label for="customerPhone" class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Mobile Phone (MoMo) <span class="text-rose-500">*</span></label>
+                                <label for="customerPhone" class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Mobile Phone <span class="text-rose-500">*</span></label>
                                 <input
                                     id="customerPhone"
                                     type="tel"
@@ -697,10 +675,12 @@
                                     placeholder="0244123456"
                                     data-contact-field="customerPhone"
                                 />
+                                <p class="mt-1 text-[11px] text-[var(--text-secondary)]">For SMS updates. Paystack may ask for a MoMo/payment number separately.</p>
                                 <p x-show="clientErrorForContact('customerPhone')" x-text="clientErrorForContact('customerPhone')" x-cloak class="mt-1 text-xs text-rose-500" aria-live="polite"></p>
                                 @error('customerPhone') <p class="mt-1 text-xs text-rose-500" data-server-error data-error-step="contact">{{ $message }}</p> @enderror
                             </div>
                         </div>
+                        <p class="text-[11px] text-[var(--text-secondary)]">Your confirmation and ticket access will be sent to the email/phone above.</p>
 
                         @if ($subdivisions->isNotEmpty())
                             <div class="rounded-xl border border-[var(--border-hairline)] px-3.5 py-2.5 text-xs bg-[var(--bg-subtle)]/40" data-chosen-zone-venue>
@@ -756,16 +736,16 @@
 
                                 @if ($unsectionedAttendee->isNotEmpty())
                                     <div class="space-y-3 border-t border-[var(--border-hairline)] pt-3">
-                                        <p class="text-[11px] font-semibold text-[var(--text-secondary)]">Per-ticket answers</p>
+                                        <p class="text-[11px] font-semibold text-[var(--text-secondary)]" x-text="quantity > 1 ? 'Delegate details' : 'Attendee details'">Delegate details</p>
                                         @for ($ticketIndex = 0; $ticketIndex < $maxPerOrder; $ticketIndex++)
-                                            <fieldset wire:key="attendee-general-{{ $ticketIndex }}" x-show="quantity > {{ $ticketIndex }}" x-cloak class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/20 p-4 space-y-3">
+                                            <fieldset wire:key="attendee-general-{{ $ticketIndex }}" x-show="quantity > {{ $ticketIndex }}" x-cloak class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/20 p-4 space-y-3" data-delegate-card="{{ $ticketIndex }}">
                                                 <legend class="px-2 text-[11px] font-bold text-[var(--text-primary)]">
                                                     <span class="inline-flex items-center gap-1.5">
                                                         <span class="inline-flex size-5 items-center justify-center rounded-full bg-[var(--color-primary)] text-[10px] font-bold text-[var(--color-primary-fg)]">{{ $ticketIndex + 1 }}</span>
-                                                        <span>Attendee {{ $ticketIndex + 1 }}</span>
-                                                        <span class="sr-only">Ticket #{{ $ticketIndex + 1 }}</span>
+                                                        <span x-text="attendeeLabel({{ $ticketIndex }})">Delegate {{ $ticketIndex + 1 }}</span>
                                                     </span>
                                                 </legend>
+                                                <p class="text-[11px] text-[var(--text-secondary)]">Ticket {{ $ticketIndex + 1 }} details</p>
                                                 @foreach ($unsectionedAttendee as $field)
                                                     <div x-show="isQuestionVisible({{ $field->id }})" x-cloak>
                                                         @include('livewire.public.partials.question-field', [
@@ -814,16 +794,16 @@
 
                                 @if ($block['attendee']->isNotEmpty())
                                     <div class="space-y-3 border-t border-[var(--border-hairline)] pt-3">
-                                        <p class="text-[11px] font-semibold text-[var(--text-secondary)]">Per-ticket answers</p>
+                                        <p class="text-[11px] font-semibold text-[var(--text-secondary)]" x-text="quantity > 1 ? 'Delegate details' : 'Attendee details'">Delegate details</p>
                                         @for ($ticketIndex = 0; $ticketIndex < $maxPerOrder; $ticketIndex++)
-                                            <fieldset wire:key="section-{{ $section->id }}-attendee-{{ $ticketIndex }}" x-show="quantity > {{ $ticketIndex }}" x-cloak class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/20 p-4 space-y-3">
+                                            <fieldset wire:key="section-{{ $section->id }}-attendee-{{ $ticketIndex }}" x-show="quantity > {{ $ticketIndex }}" x-cloak class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/20 p-4 space-y-3" data-delegate-card="{{ $ticketIndex }}">
                                                 <legend class="px-2 text-[11px] font-bold text-[var(--text-primary)]">
                                                     <span class="inline-flex items-center gap-1.5">
                                                         <span class="inline-flex size-5 items-center justify-center rounded-full bg-[var(--color-primary)] text-[10px] font-bold text-[var(--color-primary-fg)]">{{ $ticketIndex + 1 }}</span>
-                                                        <span>Attendee {{ $ticketIndex + 1 }}</span>
-                                                        <span class="sr-only">Ticket #{{ $ticketIndex + 1 }}</span>
+                                                        <span x-text="attendeeLabel({{ $ticketIndex }})">Delegate {{ $ticketIndex + 1 }}</span>
                                                     </span>
                                                 </legend>
+                                                <p class="text-[11px] text-[var(--text-secondary)]">Ticket {{ $ticketIndex + 1 }} details</p>
                                                 @foreach ($block['attendee'] as $field)
                                                     <div x-show="isQuestionVisible({{ $field->id }})" x-cloak>
                                                         @include('livewire.public.partials.question-field', [
@@ -842,11 +822,133 @@
                         @endforeach
                     @endif
 
+                    <section
+                        x-show="currentStep().kind === 'review'"
+                        x-transition:enter="transition ease-out duration-200" x-transition:enter-start="step-enter-start" x-transition:enter-end="step-enter-end" x-transition:leave="transition ease-in duration-150" x-transition:leave-start="step-leave-start" x-transition:leave-end="step-leave-end"
+                        x-cloak
+                        class="space-y-4 motion-reduce:transition-none"
+                        data-step="review"
+                        data-step-panel
+                    >
+                        <div>
+                            <p class="text-xs font-bold text-[var(--text-primary)]">Review your registration</p>
+                            <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">Confirm the details below before completing your order.</p>
+                        </div>
+
+                        <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/20 p-4 space-y-3">
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="min-w-0">
+                                    <p class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">Tickets</p>
+                                    <p class="mt-1 text-xs font-bold text-[var(--text-primary)]"><span x-text="ticket?.name"></span> <span class="font-medium text-[var(--text-secondary)]">× <span x-text="quantity"></span></span></p>
+                                    <template x-if="zone">
+                                        <p class="mt-1 text-[11px] text-[var(--text-secondary)]">
+                                            <span class="font-semibold">{{ $organization->subdivision_label }}:</span>
+                                            <span x-text="zone.name"></span>
+                                            <span x-show="zone.place" x-text="' · 📍 ' + zone.place"></span>
+                                        </p>
+                                    </template>
+                                </div>
+                                <button type="button" @click="open = false; $nextTick(() => document.querySelector('#tickets')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth' }))" class="shrink-0 text-[11px] font-semibold text-[var(--text-secondary)] underline decoration-[var(--border-hairline)] underline-offset-2 hover:text-[var(--text-primary)]">Edit</button>
+                            </div>
+                        </div>
+
+                        <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/20 p-4 space-y-3">
+                            <div class="flex items-start justify-between gap-3">
+                                <div>
+                                    <p class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">Booking contact</p>
+                                    <p class="mt-1 text-[11px] text-[var(--text-secondary)]">Confirmation and ticket access go here.</p>
+                                </div>
+                                <button type="button" @click="goTo('contact')" class="shrink-0 text-[11px] font-semibold text-[var(--text-secondary)] underline decoration-[var(--border-hairline)] underline-offset-2 hover:text-[var(--text-primary)]">Edit</button>
+                            </div>
+                            <dl class="grid gap-2 text-xs sm:grid-cols-2">
+                                <template x-for="item in reviewItems().filter((entry) => ['Name','Email','Phone'].includes(entry.label))" :key="item.label">
+                                    <div class="min-w-0">
+                                        <dt class="text-[11px] text-[var(--text-tertiary)]" x-text="item.label"></dt>
+                                        <dd class="mt-0.5 break-words font-medium text-[var(--text-primary)]" x-text="item.value"></dd>
+                                    </div>
+                                </template>
+                            </dl>
+                        </div>
+
+                        <template x-if="reviewItems().filter((entry) => !['Name','Email','Phone'].includes(entry.label)).length > 0">
+                            <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/20 p-4 space-y-3">
+                                <div class="flex items-start justify-between gap-3">
+                                    <p class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">Registration details</p>
+                                    <button type="button" @click="goToStep(firstQuestionStepIndex())" class="shrink-0 text-[11px] font-semibold text-[var(--text-secondary)] underline decoration-[var(--border-hairline)] underline-offset-2 hover:text-[var(--text-primary)]">Edit</button>
+                                </div>
+                                <dl class="grid gap-2 text-xs sm:grid-cols-2" data-review-answers>
+                                    <template x-for="item in reviewItems().filter((entry) => !['Name','Email','Phone'].includes(entry.label))" :key="item.label + '-' + item.value">
+                                        <div class="min-w-0" :data-review-answer="item.label">
+                                            <dt class="text-[11px] text-[var(--text-tertiary)]" x-text="item.label"></dt>
+                                            <dd class="mt-0.5 break-words font-medium text-[var(--text-primary)]" x-text="item.value"></dd>
+                                        </div>
+                                    </template>
+                                </dl>
+                            </div>
+                        </template>
+
+                        <template x-if="quantity > 1 && attendeeReviewCards().some((card) => card.answers.length > 0)">
+                            <div class="space-y-3">
+                                <div class="flex items-start justify-between gap-3">
+                                    <div>
+                                        <p class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">Delegates</p>
+                                        <p class="mt-1 text-[11px] text-[var(--text-secondary)]">Per-ticket answers for each attendee.</p>
+                                    </div>
+                                    <button type="button" @click="goToStep(firstQuestionStepIndex())" class="shrink-0 text-[11px] font-semibold text-[var(--text-secondary)] underline decoration-[var(--border-hairline)] underline-offset-2 hover:text-[var(--text-primary)]">Edit</button>
+                                </div>
+                                <template x-for="card in attendeeReviewCards()" :key="card.index">
+                                    <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/20 p-4 space-y-2">
+                                        <p class="text-xs font-bold text-[var(--text-primary)]">
+                                            <span class="inline-flex items-center gap-2">
+                                                <span class="inline-flex size-5 items-center justify-center rounded-full bg-[var(--color-primary)] text-[10px] font-bold text-[var(--color-primary-fg)]" x-text="card.index + 1"></span>
+                                                <span x-text="card.label"></span>
+                                            </span>
+                                        </p>
+                                        <dl class="grid gap-2 text-xs sm:grid-cols-2" x-show="card.answers.length > 0">
+                                            <template x-for="answer in card.answers" :key="card.index + '-' + answer.label">
+                                                <div class="min-w-0">
+                                                    <dt class="text-[11px] text-[var(--text-tertiary)]" x-text="answer.label"></dt>
+                                                    <dd class="mt-0.5 break-words font-medium text-[var(--text-primary)]" x-text="answer.value"></dd>
+                                                </div>
+                                            </template>
+                                        </dl>
+                                        <p x-show="card.answers.length === 0" class="text-[11px] text-[var(--text-secondary)]">No per-ticket questions for this delegate.</p>
+                                    </div>
+                                </template>
+                            </div>
+                        </template>
+
+                        <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/20 p-4 space-y-2">
+                            <div class="flex items-start justify-between gap-3">
+                                <p class="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">Charges</p>
+                                <button type="button" @click="open = false; $nextTick(() => document.querySelector('#tickets')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth' }))" class="shrink-0 text-[11px] font-semibold text-[var(--text-secondary)] underline decoration-[var(--border-hairline)] underline-offset-2 hover:text-[var(--text-primary)]">Edit tickets</button>
+                            </div>
+                            <dl class="space-y-2 text-xs">
+                                <div class="flex justify-between gap-3 text-[var(--text-secondary)]">
+                                    <dt>Ticket subtotal</dt>
+                                    <dd class="font-medium text-[var(--text-primary)]" x-text="money(totals.subtotal)"></dd>
+                                </div>
+                                <div class="flex justify-between gap-3 text-[var(--text-secondary)]" x-show="totals.discount > 0">
+                                    <dt>Discount <span class="text-[var(--text-tertiary)]" x-text="offer?.code ? '(' + offer.code + ')' : ''"></span></dt>
+                                    <dd class="font-semibold text-emerald-600 dark:text-emerald-400" x-text="'− ' + money(totals.discount)"></dd>
+                                </div>
+                                <div class="flex justify-between gap-3 text-[var(--text-secondary)]">
+                                    <dt>Processing fee</dt>
+                                    <dd class="font-medium text-[var(--text-primary)]" x-text="money(totals.processingFee)"></dd>
+                                </div>
+                                <div class="flex justify-between gap-3 border-t border-[var(--border-hairline)] pt-2 text-sm font-bold text-[var(--text-primary)]">
+                                    <dt>Total</dt>
+                                    <dd data-review-total x-text="money(totals.gross)"></dd>
+                                </div>
+                            </dl>
+                        </div>
+                    </section>
+
                     <div class="rounded-2xl bg-[var(--bg-subtle)] p-4 border border-[var(--border-hairline)] space-y-3">
                         <div class="flex items-center justify-between gap-3 text-xs">
                             <div class="min-w-0">
                                 <p class="font-semibold text-[var(--text-primary)] truncate" x-text="ticket?.name"></p>
-                                <p class="text-[var(--text-secondary)]"><span x-text="quantity"></span> ticket(s)</p>
+                                <p class="text-[var(--text-secondary)]"><span x-text="quantity"></span> ticket(s)<template x-if="zone"><span> • <span x-text="zone.name"></span></span></template></p>
                             </div>
                             <div class="text-right">
                                 <p class="text-[11px] text-[var(--text-secondary)]">Total</p>
@@ -887,9 +989,7 @@
                                     :aria-busy="paying"
                                     data-pay
                                 >
-                                    <span x-show="! paying && totals.gross > 0">Reserve Seats & Pay with Paystack →</span>
-                                    <span x-show="! paying && totals.gross <= 0" x-cloak>Complete Registration →</span>
-                                    <span x-show="paying" x-cloak>Processing...</span>
+                                    <span x-text="payLabel()">Reserve Seats & Pay with Paystack →</span>
                                 </button>
                                 <button
                                     type="button"

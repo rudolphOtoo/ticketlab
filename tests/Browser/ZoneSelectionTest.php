@@ -153,8 +153,10 @@ test('pay sends the choice to the server once, which holds the seats at the tota
         ->type('#customerName', 'Ama Mensah')
         ->type('#customerEmail', 'ama@example.com')
         ->type('#customerPhone', '0244000000')
-        ->click('[data-pay]')
-        ->wait(2);
+        ->click('[data-step-next]')
+        ->wait(0.3);
+    $page->assertSee('Review & confirm')->assertSee('VIP')->assertSee('Zone B')->assertSee('GHS 203.98');
+    $page->click('[data-pay]')->wait(2);
 
     $order = Order::query()->sole();
     expect($order->subdivision_id)
@@ -182,12 +184,12 @@ test('a server validation error keeps the checkout open and the buyer\'s choices
         ->click('VIP')
         ->click('Zone B')
         ->click('[data-proceed]')
-        ->click('[data-pay]')
+        ->click('[data-step-next]')
+        ->wait(0.3)
         ->assertSee('Please enter your full name.')
         ->assertVisible('[data-checkout-modal]')
         ->assertChecked("#zone-{$this->zoneB->id}")
-        ->assertSeeIn('[data-total]', 'GHS 101.99')
-        ->assertEnabled('[data-pay]');
+        ->assertSeeIn('[data-total]', 'GHS 101.99');
 
     expect(Order::query()->count())->toBe(0);
 });
@@ -201,11 +203,16 @@ function open_checkout(object $page, string $tier, string $zone, int $quantity =
         $page->click('[aria-label="More tickets"]');
     }
 
-    return $page
+    $page
         ->click('[data-proceed]')
         ->type('#customerName', 'Ama Mensah')
         ->type('#customerEmail', 'ama@example.com')
-        ->type('#customerPhone', '0244000000');
+        ->type('#customerPhone', '0244000000')
+        ->click('[data-step-next]')
+        ->wait(0.3)
+        ->assertSee('Review & confirm');
+
+    return $page;
 }
 
 test('a price change before Pay shows a review message with the new total and keeps the choices', function (): void {

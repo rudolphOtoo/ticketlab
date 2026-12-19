@@ -100,20 +100,21 @@ const questionnaire = {
 };
 
 describe('visibleSteps', () => {
-    it('returns only contact when no dynamic questions exist', () => {
+    it('returns contact and review when no dynamic questions exist', () => {
         expect(visibleSteps({ sections: [], fields: [] }, 1)).toEqual([
-            { key: 'contact', title: 'Your details', kind: 'contact' },
+            { key: 'contact', title: 'Your details', kind: 'contact', label: 'Details' },
+            { key: 'review', title: 'Review & confirm', kind: 'review', label: 'Review' },
         ]);
     });
 
     it('builds steps in section order and includes unsectioned questions', () => {
-        expect(visibleSteps(questionnaire, 1).map((s) => s.key)).toEqual(['contact', 'unsectioned', 'section-10']);
-        expect(visibleSteps(questionnaire, 2).map((s) => s.key)).toEqual(['contact', 'unsectioned', 'section-20']);
+        expect(visibleSteps(questionnaire, 1).map((s) => s.key)).toEqual(['contact', 'unsectioned', 'section-10', 'review']);
+        expect(visibleSteps(questionnaire, 2).map((s) => s.key)).toEqual(['contact', 'unsectioned', 'section-20', 'review']);
     });
 
     it('omits empty/inapplicable sections after tier switch', () => {
         const steps = visibleSteps(questionnaire, 999);
-        expect(steps.map((s) => s.key)).toEqual(['contact', 'unsectioned']);
+        expect(steps.map((s) => s.key)).toEqual(['contact', 'unsectioned', 'review']);
     });
 });
 

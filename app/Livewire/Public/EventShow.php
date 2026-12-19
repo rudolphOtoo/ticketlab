@@ -489,7 +489,8 @@ class EventShow extends Component
             'maxPerOrder' => self::MAX_PER_ORDER,
             'customization' => $customization,
             'viewingSpeaker' => $viewingSpeaker,
-        ]);
+            'hasOffers' => $this->hasActiveOffers($event, $organization),
+        ])->title($event->title);
     }
 
     /**
@@ -1436,6 +1437,32 @@ class EventShow extends Component
         }
 
         return \App\Models\Offer::query()->find($this->appliedOfferId);
+    }
+
+    private function hasActiveOffers(Event $event, Organization $organization): bool
+    {
+        if ($this->appliedOfferId !== null) {
+            return true;
+        }
+
+        $now = now();
+
+        return \App\Models\Offer::query()
+            ->where('organization_id', $organization->id)
+            ->where('is_active', true)
+            ->where(static function ($query) use ($event): void {
+                $query->whereNull('event_id')->orWhere('event_id', $event->id);
+            })
+            ->where(static function ($query) use ($now): void {
+                $query->whereNull('starts_at')->orWhere('starts_at', '<=', $now);
+            })
+            ->where(static function ($query) use ($now): void {
+                $query->whereNull('ends_at')->orWhere('ends_at', '>=', $now);
+            })
+            ->where(static function ($query): void {
+                $query->whereNull('max_uses')->orWhereColumn('uses_count', '<', 'max_uses');
+            })
+            ->exists();
     }
 
     private function offerService(): OfferService

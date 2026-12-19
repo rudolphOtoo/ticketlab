@@ -168,9 +168,11 @@ export default function ticketCheckout(config = readConfig()) {
         clearHiddenQuestionAnswers() {
             const fields = this.questionnaire.fields ?? [];
 
-            if (fields.length === 0 || this.$wire === undefined) {
+            if (fields.length === 0) {
                 return;
             }
+
+            this.cachedAnswers = this.cachedAnswers ?? {};
 
             for (const field of fields) {
                 if (this.questionApplies(field)) {
@@ -179,13 +181,13 @@ export default function ticketCheckout(config = readConfig()) {
 
                 if (field.scope === 'attendee') {
                     for (let index = 0; index < this.maxPerOrder; index++) {
-                        this.$wire.set(`customFieldResponses.${field.key}__per_attendee.${index}`, null);
+                        delete this.cachedAnswers[this.fieldErrorKey(field, index)];
                     }
 
                     continue;
                 }
 
-                this.$wire.set(`customFieldResponses.${field.key}`, null);
+                delete this.cachedAnswers[this.fieldErrorKey(field)];
             }
         },
 
@@ -259,6 +261,27 @@ export default function ticketCheckout(config = readConfig()) {
             return Math.round(((this.stepIndex + 1) / count) * 100);
         },
 
+        stepIndexFor(kind, sectionId = null) {
+            return this.steps().findIndex((step) => {
+                if (step.kind !== kind) {
+                    return false;
+                }
+
+                if (kind !== 'section') {
+                    return true;
+                }
+
+                return step.sectionId === sectionId;
+            });
+        },
+
+        goTo(kind, sectionId = null) {
+            const index = this.stepIndexFor(kind, sectionId);
+            if (index >= 0) {
+                this.goToStep(index);
+            }
+        },
+
         stepIsComplete(index) {
             return index < this.stepIndex || (index < this.maxReached && index !== this.stepIndex);
         },
@@ -284,6 +307,98 @@ export default function ticketCheckout(config = readConfig()) {
             }
         },
 
+        reviewItems() {
+            const items = [];
+            const name = String(this.$wire?.customerName ?? '').trim();
+            const email = String(this.$wire?.customerEmail ?? '').trim();
+            const phone = String(this.$wire?.customerPhone ?? '').trim();
+            items.push({ label: 'Name', value: name || '—' });
+            items.push({ label: 'Email', value: email || '—' });
+            items.push({ label: 'Phone', value: phone || '—' });
+
+            for (const field of this.visibleQuestionnaireFields().filter((field) => field.scope !== 'attendee')) {
+                items.push({
+                    label: field.label,
+                    value: this.displayFieldValue(field, this.currentValueForField(field)),
+                });
+            }
+
+            return items;
+        },
+
+        firstQuestionStepIndex() {
+            const index = this.steps().findIndex((step) => step.kind !== 'contact' && step.kind !== 'review');
+            return index >= 0 ? index : 0;
+        },
+
+        attendeeReviewCards() {
+            const attendeeFields = this.visibleQuestionnaireFields().filter((field) => field.scope === 'attendee');
+            const cards = [];
+
+            for (let index = 0; index < this.quantity; index++) {
+                const answers = [];
+                for (const field of attendeeFields) {
+                    answers.push({
+                        label: field.label,
+                        value: this.displayFieldValue(field, this.currentValueForField(field, index)),
+                    });
+                }
+                cards.push({
+                    index,
+                    label: this.attendeeLabel(index),
+                    answers,
+                });
+            }
+
+            return cards;
+        },
+
+        attendeeLabel(index) {
+            const nameField = this.visibleQuestionnaireFields().find((field) => field.scope === 'attendee' && this.isNameLikeField(field));
+            if (nameField) {
+                const value = this.currentValueForField(nameField, index);
+                if (typeof value === 'string' && value.trim() !== '') {
+                    return value.trim();
+                }
+            }
+
+            return `Delegate ${index + 1}`;
+        },
+
+        isNameLikeField(field) {
+            const key = String(field?.key ?? '').toLowerCase();
+            const label = String(field?.label ?? '').toLowerCase();
+            return key.includes('name') || label.includes('name') || label.includes('full name');
+        },
+
+        displayFieldValue(field, value) {
+            if (isBlankAnswer(value)) {
+                return '—';
+            }
+
+            if (Array.isArray(value)) {
+                return value.length > 0 ? value.join(', ') : '—';
+            }
+
+            if (typeof value === 'boolean') {
+                return value ? 'Yes' : 'No';
+            }
+
+            return String(value);
+        },
+
+        payLabel() {
+            if (this.paying) {
+                return 'Processing...';
+            }
+
+            if (this.totals.gross <= 0) {
+                return 'Complete Registration →';
+            }
+
+            return `Pay ${this.money(this.totals.gross)} with Paystack`;
+        },
+
         goBack() {
             if (this.stepIndex > 0) {
                 this.stepDirection = 'backward';
@@ -296,6 +411,9 @@ export default function ticketCheckout(config = readConfig()) {
             if (! this.validateCurrentStep()) {
                 return;
             }
+
+            this.cacheCurrentStepAnswers();
+            this.snapshotVisibleAnswers();
 
             if (! this.isLastStep()) {
                 this.stepDirection = 'forward';
@@ -330,30 +448,102 @@ export default function ticketCheckout(config = readConfig()) {
 
         currentValueForField(field, index = null) {
             // Prefer DOM (works with deferred wire:model and avoids round-trips). Fallback to $wire state.
-            const root = this.$root;
-            if (root) {
+            const roots = [this.$root, typeof document !== 'undefined' ? document : null].filter(Boolean);
+            for (const root of roots) {
                 const selector = field.scope === 'attendee'
                     ? `[data-field-key="${cssEscape(field.key)}"][data-attendee-index="${index}"]`
                     : `[data-field-key="${cssEscape(field.key)}"]:not([data-attendee-index])`;
                 const container = root.querySelector(selector);
                 if (container) {
-                    return readFieldValueFromDom(container, field);
+                    const value = readFieldValueFromDom(container, field);
+                    if (! isBlankAnswer(value) || field.type === 'checkbox') {
+                        return value;
+                    }
+                }
+
+                // Fallback for unexpected markup differences.
+                const anySelector = field.scope === 'attendee'
+                    ? `[data-question-key="${cssEscape(field.key)}"][data-attendee-index="${index}"]`
+                    : `[data-question-key="${cssEscape(field.key)}"]:not([data-attendee-index])`;
+                const anyContainer = root.querySelector(anySelector);
+                if (anyContainer) {
+                    const value = readFieldValueFromDom(anyContainer, field);
+                    if (! isBlankAnswer(value) || field.type === 'checkbox') {
+                        return value;
+                    }
                 }
             }
 
             const responses = this.$wire?.customFieldResponses ?? {};
             if (field.scope === 'attendee') {
                 const group = responses[`${field.key}__per_attendee`];
+                let wireValue = null;
                 if (Array.isArray(group)) {
-                    return group[index] ?? null;
+                    wireValue = group[index] ?? null;
+                } else if (group && typeof group === 'object') {
+                    wireValue = group[index] ?? null;
                 }
-                if (group && typeof group === 'object') {
-                    return group[index] ?? null;
+                if (! isBlankAnswer(wireValue) || typeof wireValue === 'boolean') {
+                    return wireValue;
                 }
-                return null;
+
+                return this.cachedAnswers?.[this.fieldErrorKey(field, index)] ?? wireValue;
             }
 
-            return responses[field.key] ?? null;
+            const wireValue = responses[field.key];
+            if (! isBlankAnswer(wireValue) || typeof wireValue === 'boolean') {
+                return wireValue;
+            }
+
+            return this.cachedAnswers?.[this.fieldErrorKey(field)] ?? wireValue ?? null;
+        },
+
+        cacheCurrentStepAnswers() {
+            this.cachedAnswers = this.cachedAnswers ?? {};
+            const step = this.currentStep();
+            if (step.kind === 'contact' || step.kind === 'review') {
+                return;
+            }
+
+            const fields = this.visibleQuestionnaireFields().filter((field) => (step.kind === 'unsectioned'
+                ? (field.sectionId === null || field.sectionId === undefined)
+                : field.sectionId === step.sectionId));
+
+            for (const field of fields) {
+                if (field.scope === 'attendee') {
+                    for (let i = 0; i < this.quantity; i++) {
+                        const value = this.currentValueForField(field, i);
+                        if (! isBlankAnswer(value) || typeof value === 'boolean') {
+                            this.cachedAnswers[this.fieldErrorKey(field, i)] = value;
+                        }
+                    }
+                } else {
+                    const value = this.currentValueForField(field);
+                    if (! isBlankAnswer(value) || typeof value === 'boolean') {
+                        this.cachedAnswers[this.fieldErrorKey(field)] = value;
+                    }
+                }
+            }
+        },
+
+        snapshotVisibleAnswers() {
+            this.cachedAnswers = this.cachedAnswers ?? {};
+            for (const field of this.visibleQuestionnaireFields()) {
+                if (field.scope === 'attendee') {
+                    for (let i = 0; i < this.quantity; i++) {
+                        const value = this.currentValueForField(field, i);
+                        if (! isBlankAnswer(value) || typeof value === 'boolean') {
+                            this.cachedAnswers[this.fieldErrorKey(field, i)] = value;
+                        }
+                    }
+                    continue;
+                }
+
+                const value = this.currentValueForField(field);
+                if (! isBlankAnswer(value) || typeof value === 'boolean') {
+                    this.cachedAnswers[this.fieldErrorKey(field)] = value;
+                }
+            }
         },
 
         validateCurrentStep() {
@@ -370,6 +560,8 @@ export default function ticketCheckout(config = readConfig()) {
                 else if (! isValidEmail(email)) errors['contact.customerEmail'] = 'Please enter a valid email address.';
                 if (phone === '') errors['contact.customerPhone'] = 'Please enter your mobile phone number.';
                 else if (! isValidPhone(phone)) errors['contact.customerPhone'] = 'Please enter a valid phone number.';
+            } else if (step.kind === 'review') {
+                // no field-level validation; final submit revalidates server-side.
             } else {
                 const fields = this.visibleQuestionnaireFields().filter((field) => (step.kind === 'unsectioned'
                     ? (field.sectionId === null || field.sectionId === undefined)
@@ -557,7 +749,7 @@ export default function ticketCheckout(config = readConfig()) {
                 return;
             }
 
-            if (! this.validateCurrentStep()) {
+            if (this.currentStep().kind !== 'review' && ! this.validateCurrentStep()) {
                 return;
             }
 
@@ -635,13 +827,15 @@ export default function ticketCheckout(config = readConfig()) {
         clientErrorForField(field, index = null) {
             return this.clientErrors[this.fieldErrorKey(field, index)] ?? null;
         },
+
+        cachedAnswers: {},
     };
 }
 
 export function visibleSteps(questionnaire, ticketId) {
     const sections = questionnaire?.sections ?? [];
     const fields = questionnaire?.fields ?? [];
-    const steps = [{ key: 'contact', title: 'Your details', kind: 'contact' }];
+    const steps = [{ key: 'contact', title: 'Your details', kind: 'contact', label: 'Details' }];
 
     const applies = (field) => {
         const section = sections.find((s) => s.id === (field.sectionId ?? null));
@@ -653,15 +847,18 @@ export function visibleSteps(questionnaire, ticketId) {
     const visible = fields.filter(applies);
     const hasUnsectioned = visible.some((f) => f.sectionId === null || f.sectionId === undefined);
     if (hasUnsectioned) {
-        steps.push({ key: 'unsectioned', title: 'Additional information', kind: 'unsectioned', sectionId: null });
+        steps.push({ key: 'unsectioned', title: 'Additional information', kind: 'unsectioned', sectionId: null, label: 'Questions' });
     }
 
     for (const section of sections) {
         const hasFields = visible.some((f) => f.sectionId === section.id);
         if (hasFields) {
-            steps.push({ key: `section-${section.id}`, title: section.title || 'Questions', kind: 'section', sectionId: section.id });
+            const title = section.title || 'Questions';
+            steps.push({ key: `section-${section.id}`, title, kind: 'section', sectionId: section.id, label: title });
         }
     }
+
+    steps.push({ key: 'review', title: 'Review & confirm', kind: 'review', label: 'Review' });
 
     return steps;
 }
