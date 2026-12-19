@@ -6,6 +6,7 @@ namespace App\Exports\Sheets;
 
 use App\Exports\Concerns\StoresTextAsText;
 use App\Exports\RegistrationRoster;
+use App\Models\Order;
 use Illuminate\Database\Eloquent\Builder;
 use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -26,6 +27,11 @@ use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
+/**
+ * The registrations workbook sheet: one styled row per order with payment and check-in state.
+ *
+ * @implements WithMapping<Order>
+ */
 final class RegistrationsSheet implements
     FromQuery,
     WithHeadings,
@@ -50,9 +56,6 @@ final class RegistrationsSheet implements
         $this->columns = $this->roster->headings();
     }
 
-    /**
-     * @return Builder<\App\Models\Order>
-     */
     public function query(): Builder
     {
         return $this->roster->query();
@@ -67,12 +70,12 @@ final class RegistrationsSheet implements
     }
 
     /**
-     * @return array<int, string|int|float|null>
+     * @param Order $row
+     * @return list<string|int|float|null>
      */
-    public function map($order): array
+    public function map($row): array
     {
-        $row = $this->roster->row($order);
-        $values = array_values($row);
+        $values = array_values($this->roster->row($row));
         // Ensure column order matches headings exactly: A..Q
         // Headings: Order Ref, Verification Code, Payment Status, Amount Paid, Amount Due, Gross, Currency, Zone, Ticket Type, Qty, Name, Email, Phone, Registered At, Paid At, Check-in Status, Event
         return [

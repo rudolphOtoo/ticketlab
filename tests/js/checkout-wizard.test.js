@@ -165,6 +165,51 @@ describe('choice cards', () => {
     });
 });
 
+describe('conditional questionnaire answers', () => {
+    it('clears hidden answers from cached state, Livewire state and inputs', () => {
+        const component = makeCheckout({
+            tiers: [
+                { id: 1, name: 'Regular', price: 10000, onSale: true, status: null, limitedAt: 10, seats: { 0: 20 } },
+                { id: 2, name: 'VIP', price: 20000, onSale: true, status: null, limitedAt: 10, seats: { 0: 20 } },
+            ],
+            questionnaire,
+        });
+        const hiddenInput = { value: 'Acme Ltd', events: [], dispatchEvent(event) { this.events.push(event.type); } };
+        const visibleInput = { value: 'St Mary', events: [], dispatchEvent(event) { this.events.push(event.type); } };
+        component.$root = {
+            querySelector: (selector) => {
+                if (selector.includes('company_name')) return { querySelector: () => hiddenInput };
+                if (selector.includes('school_name')) return { querySelector: () => visibleInput };
+                return null;
+            },
+        };
+        component.$wire.customFieldResponses = {
+            school_name: 'St Mary',
+            student_id__per_attendee: ['A1', 'A2'],
+            company_name: 'Acme Ltd',
+        };
+        component.cachedAnswers = {
+            'customFieldResponses.school_name': 'St Mary',
+            'customFieldResponses.student_id__per_attendee.0': 'A1',
+            'customFieldResponses.company_name': 'Acme Ltd',
+        };
+
+        component.clearHiddenQuestionAnswers();
+
+        const hiddenField = questionnaire.fields.find((field) => field.key === 'company_name');
+        expect(component.$wire.customFieldResponses).toEqual({
+            school_name: 'St Mary',
+            student_id__per_attendee: ['A1', 'A2'],
+        });
+        expect(component.cachedAnswers).not.toHaveProperty('customFieldResponses.company_name');
+        expect(hiddenInput.value).toBe('');
+        expect(hiddenInput.events).toEqual(['input', 'change']);
+        expect(visibleInput.value).toBe('St Mary');
+        expect(component.currentValueForField(hiddenField)).toBeNull();
+        expect(component.visibleQuestionnaireFields().map((field) => field.key)).not.toContain('company_name');
+    });
+});
+
 describe('pay later wizard state', () => {
     it('registerPayLater calls registerWithoutPaying and blocks free totals', async () => {
         const component = makeCheckout();

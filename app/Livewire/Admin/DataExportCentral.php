@@ -123,7 +123,7 @@ class DataExportCentral extends Component
      * Authorise the export and describe it: the download name (without extension), the roster in scope and a
      * human-readable summary of that scope.
      *
-     * @return array{string, AttendeeRoster, string}
+     * @return array{0: string, 1: AttendeeRoster, 2: string}
      */
     private function attendeeExport(): array
     {
@@ -154,7 +154,7 @@ class DataExportCentral extends Component
     }
 
     /**
-     * @return array{string, RegistrationRoster}
+     * @return array{0: string, 1: RegistrationRoster}
      */
     private function registrationExport(): array
     {
@@ -164,7 +164,7 @@ class DataExportCentral extends Component
     }
 
     /**
-     * @return array{string, RegistrationRoster, string, string, string}
+     * @return array{0: string, 1: RegistrationRoster, 2: string, 3: string, 4: string}
      */
     private function registrationExportMeta(): array
     {
@@ -204,7 +204,7 @@ class DataExportCentral extends Component
             . now()->format('Y_m_d_His');
 
         $eventTitle = $event->title ?? 'All events';
-        $zoneScope = $user?->subdivision->name ?? 'All ' . strtolower($user?->zonesLabel() ?? 'Zones');
+        $zoneScope = (string) ($user?->subdivision->name ?? 'All ' . strtolower($user?->zonesLabel() ?? 'Zones'));
         $filterLabel = match ($status) {
             'paid' => 'Paid',
             'awaiting_payment' => 'Awaiting Payment (Pay Later)',

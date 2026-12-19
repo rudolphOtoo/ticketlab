@@ -7,8 +7,10 @@ namespace App\Exports;
 use App\Enums\OrderStatus;
 use App\Models\Attendee;
 use App\Models\Order;
+use App\Models\TicketType;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Orders/registrations export (one row per order) with explicit payment-status filtering/sorting.
@@ -53,30 +55,39 @@ final class RegistrationRoster
     public function query(): Builder
     {
         $eventId = $this->eventId;
+        $zoneId = $this->zoneId;
         $status = $this->normalizeStatus($this->paymentStatus);
 
         $query = Order::query()
             ->with(['subdivision', 'attendees.ticketType.event'])
-            ->where('organization_id', $this->organizationId)
-            ->when($this->zoneId, static fn(Builder $q, int $zone) => $q->where('subdivision_id', $zone))
-            ->when($eventId !== null, static function (Builder $q) use ($eventId): void {
-                $ticketTypeIds = \App\Models\TicketType::query()->where('event_id', $eventId)->pluck('id')->all();
+            ->where('organization_id', $this->organizationId);
 
-                $q->where(function (Builder $inner) use ($eventId, $ticketTypeIds): void {
-                    $inner->whereHas('attendees.ticketType', static fn(Builder $t) => $t->where('event_id', $eventId));
+        if ($zoneId !== null) {
+            $query->where('subdivision_id', $zoneId);
+        }
 
-                    if ($ticketTypeIds !== []) {
-                        $inner->orWhere(function (Builder $meta) use ($ticketTypeIds): void {
-                            foreach (array_values($ticketTypeIds) as $index => $id) {
-                                $method = $index === 0 ? 'where' : 'orWhere';
-                                $meta->{$method}('metadata->ticket_type_id', (int) $id);
-                                $meta->orWhere('metadata->ticket_type_id', (string) $id);
-                            }
-                        });
-                    }
-                });
-            })
-            ->when($status !== null, static fn(Builder $q) => $q->where('payment_status', $status));
+        if ($eventId !== null) {
+            $ticketTypeIds = TicketType::query()
+                ->where('event_id', $eventId)
+                ->pluck('id')
+                ->map(static fn(mixed $id): int => (int) $id)
+                ->all();
+
+            $query->where(static function (Builder $inner) use ($eventId, $ticketTypeIds): void {
+                $inner->whereHas('attendees.ticketType', static fn(Builder $t): Builder => $t->where(
+                    'event_id',
+                    $eventId,
+                ));
+
+                if ($ticketTypeIds !== []) {
+                    $inner->orWhereIn(DB::raw("CAST(metadata->>'ticket_type_id' AS INTEGER)"), $ticketTypeIds);
+                }
+            });
+        }
+
+        if ($status !== null) {
+            $query->where('payment_status', $status);
+        }
 
         return $this->applySort($query);
     }
@@ -104,6 +115,23 @@ final class RegistrationRoster
         $ticketType = $attendee?->ticketType;
         $event = $ticketType?->event;
         $checkedIn = $order->attendees->contains(static fn(Attendee $a): bool => $a->checked_in_at !== null);
+        $metadata = is_array($order->metadata) ? $order->metadata : [];
+        $metadataName = is_string($metadata['ticket_type_name'] ?? null) ? trim($metadata['ticket_type_name']) : '';
+        $metadataEvent = is_string($metadata['event_title'] ?? null) ? trim($metadata['event_title']) : '';
+        $metadataQuantity = $metadata['quantity'] ?? null;
+        $ticketTypeName = $ticketType !== null && trim($ticketType->name) !== '' ? $ticketType->name : '';
+        $eventTitle = $event !== null && trim($event->title) !== '' ? $event->title : '';
+
+        if ($isAwaiting && $order->attendees->isEmpty()) {
+            $ticketTypeName = $metadataName !== '' ? $metadataName : '';
+            $eventTitle = $metadataEvent !== '' ? $metadataEvent : '';
+        }
+
+        $quantity = $order->attendees->count();
+
+        if ($quantity === 0 && $isAwaiting && is_numeric($metadataQuantity)) {
+            $quantity = max(0, (int) $metadataQuantity);
+        }
 
         return [
             'Order Reference' => $order->reference,
@@ -114,15 +142,15 @@ final class RegistrationRoster
             'Gross Amount (GHS)' => $gross,
             'Currency' => $order->currency,
             'Zone' => $order->subdivision->name ?? $attendee?->subdivision->name ?? 'No zone',
-            'Ticket Type' => $ticketType->name ?? '',
-            'Quantity' => $order->attendees->count(),
+            'Ticket Type' => $ticketTypeName,
+            'Quantity' => $quantity,
             'Customer Name' => $order->customer_name,
             'Customer Email' => $order->customer_email,
             'Customer Phone' => $order->customer_phone,
             'Registered At' => self::dateValue($order->created_at),
             'Paid At' => self::dateValue($order->paid_at),
             'Check-in Status' => $checkedIn ? 'Checked-In' : ($isPaid ? 'Not Checked In' : 'Not Issued'),
-            'Event' => $event->title ?? '',
+            'Event' => $eventTitle,
         ];
     }
 

@@ -238,7 +238,22 @@ class ScannerTerminal extends Component
     }
 
     /**
-     * @return array{state: string, payload: array<string, string|null>}
+     * @return array{
+     *     state: string,
+     *     payload: array{
+     *         status: string,
+     *         message: string,
+     *         name?: string,
+     *         tier?: string,
+     *         zone?: string,
+     *         venue?: string|null,
+     *         scanned_at?: string,
+     *         order_reference?: string,
+     *         verification_code?: string|null,
+     *         amount_due?: string,
+     *         payment_status?: string
+     *     }
+     * }
      */
     private function resolveManualCode(string $code): array
     {
@@ -336,6 +351,7 @@ class ScannerTerminal extends Component
             : 'Ticket';
         $quantity = is_numeric($order->metadata['quantity'] ?? null) ? (int) $order->metadata['quantity'] : 1;
         $zoneName = $order->subdivision !== null ? $order->subdivision->name : 'No ' . strtolower($zoneLabel);
+        $scannedAt = (string) now()->format('h:i:s A');
 
         return [
             'state' => $isUnpaid ? 'unpaid' : 'found_paid',
@@ -348,7 +364,7 @@ class ScannerTerminal extends Component
                 'tier' => $ticketName . ' x' . $quantity,
                 'zone' => $zoneName,
                 'venue' => null,
-                'scanned_at' => now()->format('h:i:s A'),
+                'scanned_at' => $scannedAt,
                 'order_reference' => $order->reference,
                 'verification_code' => $order->verification_code,
                 'amount_due' => 'GHS ' . number_format((float) $order->gross_amount, 2),
@@ -374,7 +390,18 @@ class ScannerTerminal extends Component
     }
 
     /**
-     * @return array{state: string, payload: array<string, string|null>}
+     * @return array{
+     *     state: string,
+     *     payload: array{
+     *         status: string,
+     *         message: string,
+     *         name: string,
+     *         tier: string,
+     *         zone: string,
+     *         venue: string|null,
+     *         scanned_at: string
+     *     }
+     * }
      */
     private static function passResult(
         string $state,
@@ -409,7 +436,7 @@ class ScannerTerminal extends Component
     }
 
     /**
-     * @return array{state: string, payload: array<string, string|null>}
+     * @return array{state: string, payload: array{status: string, message: string}}
      */
     private static function result(string $state, string $status, string $message): array
     {

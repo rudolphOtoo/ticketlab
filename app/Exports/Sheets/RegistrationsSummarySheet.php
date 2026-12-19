@@ -6,6 +6,7 @@ namespace App\Exports\Sheets;
 
 use App\Enums\OrderStatus;
 use App\Exports\RegistrationRoster;
+use App\Models\Order;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
@@ -46,7 +47,7 @@ final class RegistrationsSummarySheet implements FromArray, WithTitle, WithColum
     }
 
     /**
-     * @return array<int, array<int, string|int|float|null>>
+     * @return list<list<string|int|float|null>>
      */
     public function array(): array
     {
@@ -55,7 +56,7 @@ final class RegistrationsSummarySheet implements FromArray, WithTitle, WithColum
         $rows[] = ['Event', $this->safe($this->eventTitle)];
         $rows[] = ['Zone scope', $this->safe($this->zoneScope)];
         $rows[] = ['Payment status filter', $this->safe($this->filterLabel)];
-        $rows[] = ['Exported at', now()->format('Y-m-d H:i:s')];
+        $rows[] = ['Exported at', (string) now()->format('Y-m-d H:i:s')];
         $rows[] = [null];
         $rows[] = ['KPI', 'Value', 'Notes'];
         $rows[] = ['Total Registrations (orders)', null, 'Count of order rows in Registrations sheet'];
@@ -213,17 +214,20 @@ final class RegistrationsSummarySheet implements FromArray, WithTitle, WithColum
      */
     private function buildBreakdown(): array
     {
+        /** @var Collection<int, Order> $rows */
         $rows = $this->roster->query()->get();
 
-        /** @var Collection<string, Collection<int, mixed>> $grouped */
-        $grouped = $rows->groupBy(function ($order): string {
+        /** @var Collection<string, Collection<int, Order>> $grouped */
+        $grouped = $rows->groupBy(function (Order $order): string {
             if ($this->roster->zoneId !== null) {
                 $attendee = $order->attendees->first();
                 $name = $attendee?->ticketType?->name;
+
                 return is_string($name) && $name !== '' ? $name : 'Unspecified ticket type';
             }
 
             $name = $order->subdivision?->name;
+
             return is_string($name) && $name !== '' ? $name : 'No zone';
         });
 
@@ -237,7 +241,7 @@ final class RegistrationsSummarySheet implements FromArray, WithTitle, WithColum
             foreach ($group as $order) {
                 $amount = round((float) $order->gross_amount, 2);
                 $gross += $amount;
-                $delegates += $order->attendees->count();
+                $delegates += (int) $order->attendees->count();
                 if ($order->payment_status === OrderStatus::Paid) {
                     $paidAmount += $amount;
                 } else {
@@ -246,7 +250,7 @@ final class RegistrationsSummarySheet implements FromArray, WithTitle, WithColum
             }
 
             $list[] = [
-                'label' => (string) $label,
+                'label' => $label,
                 'orders' => $group->count(),
                 'delegates' => $delegates,
                 'gross' => round($gross, 2),

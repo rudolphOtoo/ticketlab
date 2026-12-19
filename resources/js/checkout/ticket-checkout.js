@@ -179,6 +179,9 @@ export default function ticketCheckout(config = readConfig()) {
                     continue;
                 }
 
+                this.clearWireAnswers(field);
+                this.clearDomAnswers(field);
+
                 if (field.scope === 'attendee') {
                     for (let index = 0; index < this.maxPerOrder; index++) {
                         delete this.cachedAnswers[this.fieldErrorKey(field, index)];
@@ -189,6 +192,83 @@ export default function ticketCheckout(config = readConfig()) {
 
                 delete this.cachedAnswers[this.fieldErrorKey(field)];
             }
+        },
+
+        clearWireAnswers(field) {
+            const responses = this.$wire?.customFieldResponses;
+            if (!responses || typeof responses !== 'object') {
+                return;
+            }
+
+            const next = { ...responses };
+
+            if (field.scope === 'attendee') {
+                const groupKey = `${field.key}__per_attendee`;
+                const group = next[groupKey];
+
+                if (Array.isArray(group)) {
+                    const cleared = [...group];
+                    for (let index = 0; index < this.maxPerOrder; index++) {
+                        cleared[index] = null;
+                    }
+                    next[groupKey] = cleared;
+                } else if (group && typeof group === 'object') {
+                    const cleared = { ...group };
+                    for (let index = 0; index < this.maxPerOrder; index++) {
+                        cleared[index] = null;
+                    }
+                    next[groupKey] = cleared;
+                }
+
+                for (const key of Object.keys(next)) {
+                    if (key.startsWith(`${groupKey}.`)) {
+                        delete next[key];
+                    }
+                }
+            } else {
+                delete next[field.key];
+            }
+
+            this.$wire.customFieldResponses = next;
+        },
+
+        clearDomAnswers(field) {
+            const roots = [this.$root, typeof document !== 'undefined' ? document : null].filter(Boolean);
+            const containers = new Set();
+            const indices = field.scope === 'attendee'
+                ? Array.from({ length: this.maxPerOrder }, (_, index) => index)
+                : [null];
+
+            for (const root of roots) {
+                for (const index of indices) {
+                    const container = this.findFieldContainer(root, field, index);
+                    if (container && ! containers.has(container)) {
+                        containers.add(container);
+                        clearFieldValueFromDom(container, field);
+                    }
+                }
+            }
+        },
+
+        findFieldContainer(root, field, index) {
+            const selectors = field.scope === 'attendee'
+                ? [
+                    `[data-field-key="${cssEscape(field.key)}"][data-attendee-index="${index}"]`,
+                    `[data-question-key="${cssEscape(field.key)}"][data-attendee-index="${index}"]`,
+                ]
+                : [
+                    `[data-field-key="${cssEscape(field.key)}"]:not([data-attendee-index])`,
+                    `[data-question-key="${cssEscape(field.key)}"]:not([data-attendee-index])`,
+                ];
+
+            for (const selector of selectors) {
+                const container = root.querySelector?.(selector);
+                if (container) {
+                    return container;
+                }
+            }
+
+            return null;
         },
 
         get totals() {
@@ -948,6 +1028,45 @@ export function readFieldValueFromDom(container, field) {
     const input = container.querySelector('select, textarea, input');
     if (! input) return null;
     return input.value;
+}
+
+export function clearFieldValueFromDom(container, field) {
+    const options = Array.isArray(field.options) ? field.options : [];
+    const hasChoices = options.length > 0 && ['select', 'radio', 'checkbox'].includes(field.type);
+    const isMulti = field.type === 'checkbox' && hasChoices;
+    const isBool = field.type === 'checkbox' && !hasChoices;
+    const dispatch = (element, name) => {
+        if (typeof Event === 'undefined') {
+            element.dispatchEvent?.({ type: name, bubbles: true });
+            return;
+        }
+        element.dispatchEvent?.(new Event(name, { bubbles: true }));
+    };
+
+    if (isMulti || isBool) {
+        for (const input of container.querySelectorAll('input[type="checkbox"]')) {
+            input.checked = false;
+            dispatch(input, 'change');
+        }
+        return;
+    }
+
+    if (field.type === 'radio' || (field.type === 'select' && hasChoices && options.length <= 4)) {
+        for (const input of container.querySelectorAll('input[type="radio"]')) {
+            input.checked = false;
+            dispatch(input, 'change');
+        }
+        return;
+    }
+
+    const input = container.querySelector('select, textarea, input');
+    if (!input) {
+        return;
+    }
+
+    input.value = '';
+    dispatch(input, 'input');
+    dispatch(input, 'change');
 }
 
 export function prefersReducedMotion() {
