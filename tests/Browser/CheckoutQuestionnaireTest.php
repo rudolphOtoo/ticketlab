@@ -18,6 +18,7 @@ beforeEach(function (): void {
         'organization_id' => $this->org->id,
         'slug' => 'convention',
         'status' => 'published',
+        'pay_later_enabled' => true,
         'start_at' => now()->addDays(10)->setTime(9, 0),
         'end_at' => now()->addDays(10)->setTime(17, 0),
     ]);
