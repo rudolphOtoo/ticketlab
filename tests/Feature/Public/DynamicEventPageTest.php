@@ -158,6 +158,7 @@ test('dynamic questionnaire validates required fields during checkout', function
         ->set('customerName', 'Kwesi Arthur')
         ->set('customerEmail', 'kwesi@example.com')
         ->set('customerPhone', '0244112233')
+        ->set('customerPhoneConfirmation', '0244112233')
         ->set('subdivisionId', $zone->id)
         ->checkoutAsShown()
         ->assertHasErrors(['customFieldResponses.t_shirt_size']);
@@ -169,6 +170,7 @@ test('dynamic questionnaire validates required fields during checkout', function
         ->set('customerName', 'Kwesi Arthur')
         ->set('customerEmail', 'kwesi@example.com')
         ->set('customerPhone', '0244112233')
+        ->set('customerPhoneConfirmation', '0244112233')
         ->set('customFieldResponses.t_shirt_size', 'NonExistentSize')
         ->set('subdivisionId', $zone->id)
         ->checkoutAsShown()
@@ -220,6 +222,7 @@ test('dynamic questionnaire responses are persisted to attendees custom_fields u
         ->set('customerName', 'Kofi Boateng')
         ->set('customerEmail', 'kofi@example.com')
         ->set('customerPhone', '0244998877')
+        ->set('customerPhoneConfirmation', '0244998877')
         ->set('customFieldResponses.t_shirt_size', 'Large')
         ->set('customFieldResponses.department', 'Media & IT')
         ->set('subdivisionId', $zone->id)
@@ -271,7 +274,8 @@ test('a sold-out race surfaces a friendly quantity error instead of crashing che
         ->set('quantity', 1)
         ->set('customerName', 'Late Buyer')
         ->set('customerEmail', 'late@example.com')
-        ->set('customerPhone', '0244000000');
+        ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000');
 
     // Another buyer takes the last seat between page load and checkout.
     $ticket->update(['available_quantity' => 0]);
@@ -309,6 +313,7 @@ test('questionnaire options containing commas validate correctly', function (): 
         ->set('customerName', 'Ama')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('customFieldResponses.city', $answer)
         ->set('subdivisionId', $zone->id)
         ->checkoutAsShown();
@@ -344,6 +349,7 @@ test('switched-off required questionnaire fields are not displayed and do not bl
         ->set('customerName', 'Abena Pokua')
         ->set('customerEmail', 'abena@example.com')
         ->set('customerPhone', '0244123456')
+        ->set('customerPhoneConfirmation', '0244123456')
         ->set('subdivisionId', $zone->id)
         ->checkoutAsShown()
         ->assertHasNoErrors();
@@ -386,6 +392,7 @@ test('responses submitted for inactive questionnaire fields are stripped and nev
         ->set('customerName', 'Kwame Nkrumah')
         ->set('customerEmail', 'kwame@example.com')
         ->set('customerPhone', '0244111222')
+        ->set('customerPhoneConfirmation', '0244111222')
         ->set('customFieldResponses.active_field', 'Valid Answer')
         ->set('customFieldResponses.hidden_field', 'Injected Inactive Payload')
         ->set('subdivisionId', $zone->id)

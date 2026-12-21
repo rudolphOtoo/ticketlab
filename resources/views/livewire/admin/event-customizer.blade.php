@@ -358,6 +358,18 @@
                                         </label>
                                     </div>
                                 @endif
+
+                                <div class="border-t border-[var(--border-hairline)] pt-3">
+                                    <label class="flex items-start justify-between gap-3 text-xs font-medium text-[var(--text-primary)] cursor-pointer">
+                                        <div>
+                                            <span class="font-bold">Allow Pay Later (Reserve Ticket)</span>
+                                            <p class="text-[10px] text-[var(--text-secondary)] font-normal mt-0.5">
+                                                When off, delegates must complete payment during checkout and no unpaid reservation SMS is sent.
+                                            </p>
+                                        </div>
+                                        <input type="checkbox" wire:model="pay_later_enabled" class="size-4 rounded-md text-[var(--color-primary)] cursor-pointer mt-0.5" />
+                                    </label>
+                                </div>
                             </div>
                         </div>
 
@@ -416,6 +428,94 @@
                     </div>
                 </div>
             </form>
+
+            <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6 shadow-xs space-y-4">
+                <div>
+                    <h3 class="text-sm font-bold text-[var(--text-primary)]">SMS Templates</h3>
+                    <p class="mt-0.5 text-xs text-[var(--text-secondary)]">Per-event messages for pay-later registration and paid ticket confirmation. Leave blank to use the system default.</p>
+                </div>
+
+                <form wire:submit="saveSmsTemplates" class="space-y-4">
+                    <div
+                        x-data="{
+                            insert(token, refName) {
+                                const el = this.$refs[refName];
+                                if (!el) return;
+                                const start = el.selectionStart ?? el.value.length;
+                                const end = el.selectionEnd ?? el.value.length;
+                                const value = el.value ?? '';
+                                el.value = value.slice(0, start) + token + value.slice(end);
+                                const pos = start + token.length;
+                                el.focus();
+                                el.setSelectionRange(pos, pos);
+                                el.dispatchEvent(new Event('input', { bubbles: true }));
+                            }
+                        }"
+                        class="grid grid-cols-1 xl:grid-cols-2 gap-5"
+                    >
+                        <div class="space-y-2">
+                            <label class="block text-xs font-semibold text-[var(--text-secondary)]">Reservation (Unpaid / Pay-Later) SMS</label>
+                            <div class="flex flex-wrap gap-2" data-sms-chip-group="pay_later">
+                                @foreach (['event_title', 'reg_no', 'reference', 'currency', 'fee', 'pay_deadline', 'link'] as $key)
+                                    @php($token = '{' . '{' . $key . '}' . '}')
+                                    <button
+                                        type="button"
+                                        data-sms-token="{{ $token }}"
+                                        @click="insert(@js($token), 'payLaterTemplate')"
+                                        class="inline-flex items-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1 font-mono text-[10px] leading-none text-[var(--text-secondary)] shadow-xs hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                                    >{{ $token }}</button>
+                                @endforeach
+                            </div>
+                            <textarea
+                                x-ref="payLaterTemplate"
+                                wire:model="sms_pay_later_template"
+                                rows="8"
+                                class="block w-full min-h-44 resize-y rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-3 text-sm font-mono leading-6 text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] shadow-xs focus:outline-hidden focus:border-[var(--color-primary)]"
+                                placeholder="{{ \App\Services\Sms\OrderSmsNotifier::DEFAULT_PAY_LATER_TEMPLATE }}"
+                            ></textarea>
+                            <p class="text-[10px] leading-5 text-[var(--text-tertiary)]">GSM-7: 160 chars/segment. Unicode/emoji: 70 chars/segment. Unknown placeholders remain unchanged.</p>
+                            @error('sms_pay_later_template') <p class="text-[11px] text-rose-600">{{ $message }}</p> @enderror
+                        </div>
+
+                        <div class="space-y-2">
+                            <label class="block text-xs font-semibold text-[var(--text-secondary)]">Paid Ticket Confirmation SMS</label>
+                            <div class="flex flex-wrap gap-2" data-sms-chip-group="paid">
+                                @foreach (['event_title', 'reg_no', 'reference', 'currency', 'fee', 'link', 'passes'] as $key)
+                                    @php($token = '{' . '{' . $key . '}' . '}')
+                                    <button
+                                        type="button"
+                                        data-sms-token="{{ $token }}"
+                                        @click="insert(@js($token), 'paidTemplate')"
+                                        class="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1 font-mono text-[10px] leading-none text-[var(--text-secondary)] shadow-xs hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                                    >{{ $token }}@if ($key === 'passes')<span class="font-sans text-[9px] text-[var(--text-tertiary)]">(paid only)</span>@endif</button>
+                                @endforeach
+                            </div>
+                            <textarea
+                                x-ref="paidTemplate"
+                                wire:model="sms_paid_template"
+                                rows="8"
+                                class="block w-full min-h-44 resize-y rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-3 text-sm font-mono leading-6 text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] shadow-xs focus:outline-hidden focus:border-[var(--color-primary)]"
+                                placeholder="{{ \App\Services\Sms\OrderSmsNotifier::DEFAULT_PAID_TEMPLATE }}"
+                            ></textarea>
+                            <p class="text-[10px] leading-5 text-[var(--text-tertiary)]">GSM-7: 160 chars/segment. Unicode/emoji: 70 chars/segment. Unknown placeholders remain unchanged.</p>
+                            @error('sms_paid_template') <p class="text-[11px] text-rose-600">{{ $message }}</p> @enderror
+                        </div>
+                    </div>
+
+                    <div class="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-[10px] text-[var(--text-secondary)]">
+                        Click a placeholder to insert it at the cursor.
+                    </div>
+
+                    <div class="flex justify-end">
+                        <button
+                            type="submit"
+                            class="px-5 py-2.5 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold hover:opacity-95 transition shadow-xs press-scale cursor-pointer"
+                        >
+                            Save SMS Templates
+                        </button>
+                    </div>
+                </form>
+            </div>
         @endif
 
         <!-- Tab 2: Speakers & Guests -->

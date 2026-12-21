@@ -81,6 +81,7 @@ function checkout_with(object $test, array $answers, int $quantity = 1): \Livewi
         ->set('customerName', 'Kofi Boateng')
         ->set('customerEmail', 'kofi@example.com')
         ->set('customerPhone', '0244998877')
+        ->set('customerPhoneConfirmation', '0244998877')
         ->set('subdivisionId', $test->zone->id);
 
     foreach ($answers as $key => $value) {
@@ -562,6 +563,7 @@ test('buying multiple tickets persists questionnaire answers to each attendee', 
         ->set('customerName', 'Group Buyer')
         ->set('customerEmail', 'group@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('subdivisionId', $this->zone->id)
         ->set('customFieldResponses.t_shirt_size', 'Small');
 
@@ -629,6 +631,7 @@ test('per-ticket validation errors identify the ticket index', function (): void
         ->set('customerName', 'Group Buyer')
         ->set('customerEmail', 'group@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('subdivisionId', $this->zone->id)
         ->set('customFieldResponses.t_shirt_size', 'Large')
         ->set('customFieldResponses.badge_name__per_attendee.0', 'Kofi Boateng')
@@ -655,6 +658,7 @@ test('buying multiple tickets stores each attendee scoped answer on its own pass
         ->set('customerName', 'Group Buyer')
         ->set('customerEmail', 'group@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('subdivisionId', $this->zone->id)
         ->set('customFieldResponses.t_shirt_size', 'Large')
         ->set('customFieldResponses.badge_name__per_attendee.0', 'Kofi Boateng')
@@ -702,6 +706,7 @@ test('the xlsx roster shows each attendee their own scoped answer', function ():
         ->set('customerName', 'Group Buyer')
         ->set('customerEmail', 'group@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('subdivisionId', $this->zone->id)
         ->set('customFieldResponses.t_shirt_size', 'Large')
         ->set('customFieldResponses.badge_name__per_attendee.0', 'Kofi Boateng')

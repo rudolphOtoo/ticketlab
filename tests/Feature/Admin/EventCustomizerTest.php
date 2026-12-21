@@ -350,3 +350,97 @@ test('org admin can choose order or per-ticket scope for each question', functio
 
     expect($orderField->refresh()->scope)->toBe('attendee');
 });
+
+test('sms template editors render placeholder chips with passes only on paid template', function (): void {
+    $org = Organization::create([
+        'name' => 'SMS Template Org',
+        'slug' => 'sms-template-' . uniqid(),
+    ]);
+
+    $user = User::forceCreate([
+        'name' => 'Admin',
+        'email' => 'admin_' . uniqid() . '@ticketlab.test',
+        'password' => Hash::make('password'),
+        'organization_id' => $org->id,
+    ]);
+
+    $event = Event::create([
+        'organization_id' => $org->id,
+        'title' => 'Template Event',
+        'slug' => 'template-' . uniqid(),
+        'venue' => 'Hall',
+        'start_at' => now(),
+        'end_at' => now()->addDay(),
+        'status' => 'published',
+    ]);
+
+    $html = Livewire::actingAs($user)->test(EventCustomizer::class, ['eventId' => $event->id])->html();
+
+    $payLater = \Illuminate\Support\Str::before(
+        \Illuminate\Support\Str::after($html, 'data-sms-chip-group="pay_later"'),
+        'data-sms-chip-group="paid"',
+    );
+    $paid = \Illuminate\Support\Str::before(
+        \Illuminate\Support\Str::after($html, 'data-sms-chip-group="paid"'),
+        'Click a placeholder to insert it at the cursor.',
+    );
+
+    foreach ([
+        '{{event_title}}',
+        '{{reg_no}}',
+        '{{reference}}',
+        '{{currency}}',
+        '{{fee}}',
+        '{{link}}',
+    ] as $token) {
+        expect($payLater)->toContain('data-sms-token="' . $token . '"');
+        expect($paid)->toContain('data-sms-token="' . $token . '"');
+    }
+
+    expect($payLater)->toContain('data-sms-token="{{pay_deadline}}"');
+    expect($payLater)->not->toContain('data-sms-token="{{passes}}"');
+    expect($paid)->not->toContain('data-sms-token="{{pay_deadline}}"');
+    expect($paid)->toContain('data-sms-token="{{passes}}"')->toContain('(paid only)');
+});
+
+test('org admin can enable or disable pay-later for an event', function (): void {
+    $org = Organization::create([
+        'name' => 'PayLater Org',
+        'slug' => 'paylater-' . uniqid(),
+    ]);
+
+    $user = User::forceCreate([
+        'name' => 'Admin',
+        'email' => 'admin_' . uniqid() . '@ticketlab.test',
+        'password' => Hash::make('password'),
+        'organization_id' => $org->id,
+    ]);
+
+    $event = Event::create([
+        'organization_id' => $org->id,
+        'title' => 'PayLater Event',
+        'slug' => 'paylater-' . uniqid(),
+        'venue' => 'Hall',
+        'start_at' => now(),
+        'end_at' => now()->addDay(),
+        'status' => 'published',
+        'pay_later_enabled' => true,
+    ]);
+
+    Livewire::actingAs($user)
+        ->test(EventCustomizer::class, ['eventId' => $event->id])
+        ->assertSet('pay_later_enabled', true)
+        ->set('pay_later_enabled', false)
+        ->call('saveBrandAndHero')
+        ->assertHasNoErrors();
+
+    expect($event->fresh()->pay_later_enabled)->toBeFalse();
+
+    Livewire::actingAs($user)
+        ->test(EventCustomizer::class, ['eventId' => $event->id])
+        ->set('pay_later_enabled', true)
+        ->call('saveBrandAndHero')
+        ->assertHasNoErrors();
+
+    expect($event->fresh()->pay_later_enabled)->toBeTrue();
+});

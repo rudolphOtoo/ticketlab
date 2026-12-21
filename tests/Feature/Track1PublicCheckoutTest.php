@@ -225,6 +225,7 @@ test('the checkout flow holds stock and dispatches the paystack payload', functi
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->checkoutAsShown()
         ->assertHasNoErrors()
         ->assertDispatched('open-paystack');
@@ -243,6 +244,56 @@ test('the checkout flow holds stock and dispatches the paystack payload', functi
         )->and((float) $order->fee_amount)->toBe(3.98)->and(
             $order->metadata['reservation_id'],
         )->toBe($reservation->id)->and($this->regularTicket->fresh()->available_quantity)->toBe($initialQuantity - 2);
+});
+
+test('checkout submission requires a matching mobile number confirmation', function () {
+    $initialQuantity = $this->regularTicket->available_quantity;
+
+    $component = Livewire::test(EventShow::class, [
+        'org_slug' => $this->organization->slug,
+        'event_slug' => $this->event->slug,
+    ])
+        ->set('ticketTypeId', $this->regularTicket->id)
+        ->set('quantity', 1)
+        ->set('subdivisionId', $this->zoneA->id)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000001');
+
+    $component->checkoutAsShown()->assertHasErrors(['customerPhoneConfirmation' => 'Mobile numbers do not match.']);
+
+    $component
+        ->set('customerPhoneConfirmation', '')
+        ->checkoutAsShown()
+        ->assertHasErrors(['customerPhoneConfirmation' => 'Mobile numbers do not match.']);
+
+    expect(Reservation::query()->count())
+        ->toBe(0)
+        ->and(Order::query()->count())
+        ->toBe(0)
+        ->and($this->regularTicket->fresh()->available_quantity)
+        ->toBe($initialQuantity);
+});
+
+test('checkout accepts a formatted confirmation of the same number and persists the order', function () {
+    Livewire::test(EventShow::class, [
+        'org_slug' => $this->organization->slug,
+        'event_slug' => $this->event->slug,
+    ])
+        ->set('ticketTypeId', $this->regularTicket->id)
+        ->set('quantity', 1)
+        ->set('subdivisionId', $this->zoneA->id)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '+233 24 400 0000')
+        ->checkoutAsShown()
+        ->assertHasNoErrors()
+        ->assertDispatched('open-paystack');
+
+    $order = Order::query()->sole();
+    expect($order->customer_phone)->toBe('0244000000')->and($order->payment_status)->toBe(OrderStatus::Pending);
 });
 
 /*

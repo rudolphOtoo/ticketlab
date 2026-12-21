@@ -51,7 +51,8 @@ class SendTicketSms implements ShouldQueue
             return;
         }
 
-        $message = OrderSmsNotifier::paidMessage($order, $attendeeCount);
+        $event = $order->attendees->first()?->ticketType->event ?? $order->reservation?->ticketType->event;
+        $message = OrderSmsNotifier::paidMessage($order, $attendeeCount, $event);
         $sent = $notifier->send($order, $message, $sms);
 
         if (!$sent) {

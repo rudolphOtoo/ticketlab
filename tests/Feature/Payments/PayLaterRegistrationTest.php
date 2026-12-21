@@ -24,6 +24,7 @@ beforeEach(function (): void {
         'organization_id' => $this->org->id,
         'slug' => 'summit',
         'status' => 'published',
+        'pay_later_enabled' => true,
     ]);
     $this->ticket = TicketType::factory()->create([
         'event_id' => $this->event->id,
@@ -46,6 +47,7 @@ test('buyer can register now and pay later without holding seats or issuing tick
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(200.0))
         ->call('registerWithoutPaying')
         ->assertHasNoErrors()
@@ -80,6 +82,130 @@ test('buyer can register now and pay later without holding seats or issuing tick
     Mail::assertNothingOutgoing();
 });
 
+test('pay later registration rejects mismatched or empty mobile number confirmation', function (): void {
+    Mail::fake();
+    Http::fake();
+
+    $component = Livewire::test(EventShow::class, [
+        'org_slug' => $this->org->slug,
+        'event_slug' => $this->event->slug,
+    ])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('subdivisionId', $this->zone->id)
+        ->set('quantity', 1)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0));
+
+    $component
+        ->set('customerPhoneConfirmation', '')
+        ->call('registerWithoutPaying')
+        ->assertHasErrors(['customerPhoneConfirmation' => 'Mobile numbers do not match.']);
+
+    $component
+        ->set('customerPhoneConfirmation', '0244000001')
+        ->call('registerWithoutPaying')
+        ->assertHasErrors(['customerPhoneConfirmation' => 'Mobile numbers do not match.']);
+
+    expect(Order::query()->count())->toBe(0);
+});
+
+test('pay later registration accepts a matching confirmation in another format and stores the entered phone', function (): void {
+    Mail::fake();
+    Http::fake();
+    config()->set('sms.enabled', false);
+
+    Livewire::test(EventShow::class, ['org_slug' => $this->org->slug, 'event_slug' => $this->event->slug])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('subdivisionId', $this->zone->id)
+        ->set('quantity', 1)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '+233 24 400 0000')
+        ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0))
+        ->call('registerWithoutPaying')
+        ->assertHasNoErrors()
+        ->assertRedirect();
+
+    $order = Order::query()->sole();
+    expect($order->customer_phone)->toBe('0244000000')->and($order->payment_status)->toBe(OrderStatus::AwaitingPayment);
+});
+
+test('event with pay-later disabled hides option and rejects direct registration', function (): void {
+    $this->event->update(['pay_later_enabled' => false]);
+
+    Livewire::test(EventShow::class, [
+        'org_slug' => $this->org->slug,
+        'event_slug' => $this->event->slug,
+    ])->assertDontSee('data-register-pay-later', false);
+
+    Livewire::test(EventShow::class, ['org_slug' => $this->org->slug, 'event_slug' => $this->event->slug])
+        ->set('ticketTypeId', $this->ticket->id)
+        ->set('subdivisionId', $this->zone->id)
+        ->set('quantity', 1)
+        ->set('customerName', 'Ama Mensah')
+        ->set('customerEmail', 'ama@example.com')
+        ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
+        ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0))
+        ->call('registerWithoutPaying')
+        ->assertHasErrors(['payment']);
+
+    expect(Order::query()->count())->toBe(0);
+});
+
+test('pay-later button disappears after admin unchecks it in event customizer', function (): void {
+    $admin = \App\Models\User::factory()->create([
+        'organization_id' => $this->org->id,
+        'role' => 'admin',
+        'email_verified_at' => now(),
+    ]);
+
+    $this->actingAs($admin);
+    \Livewire\Livewire::test(\App\Livewire\Admin\EventCustomizer::class, ['eventId' => $this->event->id])
+        ->assertSet('pay_later_enabled', true)
+        ->set('pay_later_enabled', false)
+        ->call('saveBrandAndHero')
+        ->assertHasNoErrors();
+
+    $this->event->refresh()->load('organization');
+
+    \Livewire\Livewire::test(EventShow::class, [
+        'org_slug' => $this->org->slug,
+        'event_slug' => $this->event->slug,
+    ])->assertDontSeeHtml('data-register-pay-later');
+});
+test('existing awaiting payment order remains viewable when event later disables pay-later', function (): void {
+    $order = Order::factory()
+        ->awaitingPayment()
+        ->create([
+            'organization_id' => $this->org->id,
+            'subdivision_id' => $this->zone->id,
+            'customer_name' => 'Ama Mensah',
+            'customer_email' => 'ama@example.com',
+            'customer_phone' => '0244000000',
+            'gross_amount' => 100,
+            'verification_code' => 'ABC12345',
+            'metadata' => [
+                'event_id' => $this->event->id,
+                'ticket_type_id' => $this->ticket->id,
+                'ticket_type_name' => $this->ticket->name,
+                'quantity' => 1,
+                'registration_mode' => 'pay_later',
+            ],
+        ]);
+
+    $this->event->update(['pay_later_enabled' => false]);
+
+    $this
+        ->get(route('public.tickets.show', ['order' => $order->reference]))
+        ->assertOk()
+        ->assertSee('ABC12345')
+        ->assertSee('Registered — Payment Pending');
+});
+
 test('pay later registration rejects free orders', function (): void {
     $free = TicketType::factory()->create([
         'event_id' => $this->event->id,
@@ -96,6 +222,7 @@ test('pay later registration rejects free orders', function (): void {
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('clientTotalPesewas', 0)
         ->call('registerWithoutPaying')
         ->assertHasErrors(['payment']);
@@ -117,6 +244,7 @@ test('duplicate pay later submit reuses the same awaiting payment order', functi
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(200.0))
         ->call('registerWithoutPaying')
         ->assertHasNoErrors();
@@ -138,6 +266,7 @@ test('pay later registration requires the shown total', function (): void {
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->call('registerWithoutPaying')
         ->assertHasErrors(['clientTotalPesewas' => 'required']);
 
@@ -158,6 +287,7 @@ test('pay later registration rejects a stale total and returns the current check
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('clientTotalPesewas', $oldTotal);
 
     $this->ticket->update(['price' => 120]);
@@ -227,6 +357,7 @@ test('a pay-later submit while the existing order is pending reuses that order',
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0))
         ->call('registerWithoutPaying')
         ->assertHasNoErrors();
@@ -256,6 +387,7 @@ test('a later pay-later registration can be created after the previous one close
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0))
         ->call('registerWithoutPaying')
         ->assertHasNoErrors();
@@ -282,6 +414,7 @@ test('pay-later registration queues confirmation sms with code amount and link w
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(200.0))
         ->call('registerWithoutPaying')
         ->assertHasNoErrors();
@@ -312,6 +445,7 @@ test('pay-later registration does not queue sms for invalid or opted out phone',
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0))
         ->call('registerWithoutPaying')
         ->assertHasNoErrors();
@@ -326,6 +460,7 @@ test('pay-later registration does not queue sms for invalid or opted out phone',
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama2@example.com')
         ->set('customerPhone', 'not-a-phone')
+        ->set('customerPhoneConfirmation', 'not-a-phone')
         ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0))
         ->call('registerWithoutPaying')
         ->assertHasNoErrors();
@@ -344,6 +479,7 @@ test('pay-later registration sms failure does not block registration', function 
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0))
         ->call('registerWithoutPaying')
         ->assertHasNoErrors()
@@ -363,6 +499,7 @@ test('pay-later registration stores verification code', function (): void {
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0))
         ->call('registerWithoutPaying')
         ->assertHasNoErrors();

@@ -25,6 +25,7 @@ use App\Services\Reservation\TicketSoldOutException;
 use App\Services\Reservation\ZoneCapacity;
 use App\Services\Sms\OrderSmsNotifier;
 use App\Support\OrganizationAvailability;
+use App\Support\PhoneNumber;
 use App\Support\ZoneVenue;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
@@ -80,6 +81,8 @@ class EventShow extends Component
     public string $customerEmail = '';
 
     public string $customerPhone = '';
+
+    public string $customerPhoneConfirmation = '';
 
     public string $offerCode = '';
 
@@ -156,6 +159,7 @@ class EventShow extends Component
         $this->pruneNonApplicableAnswers($event->formFields, $formFields);
 
         $validated = $this->validate(...$this->checkoutRules($formFields, $organization));
+        $this->ensurePhoneConfirmationMatches();
 
         if ($this->checkoutThrottled()) {
             $this->addError('payment', 'Too many checkout attempts. Please wait a few minutes and try again.');
@@ -239,6 +243,12 @@ class EventShow extends Component
         $pendingOrders ??= app(PendingOrderService::class);
         $event = $this->eventOnSale();
         $organization = $event->organization;
+
+        if (!$event->allowsPayLater()) {
+            throw ValidationException::withMessages([
+                'payment' => 'Pay later is not available for this event. Please complete payment to register.',
+            ]);
+        }
         $ticketType = $this->checkoutTicketType($event, (int) ($this->ticketTypeId ?? 0));
         $formFields = $event
             ->formFields
@@ -248,6 +258,7 @@ class EventShow extends Component
         $this->pruneNonApplicableAnswers($event->formFields, $formFields);
 
         $validated = $this->validate(...$this->payLaterRules($formFields, $organization));
+        $this->ensurePhoneConfirmationMatches();
 
         if ($this->checkoutThrottled()) {
             $this->addError('payment', 'Too many attempts. Please wait a few minutes and try again.');
@@ -727,6 +738,24 @@ class EventShow extends Component
         return false;
     }
 
+    private function ensurePhoneConfirmationMatches(): void
+    {
+        $phone = PhoneNumber::normalize($this->customerPhone);
+        $confirmation = PhoneNumber::normalize($this->customerPhoneConfirmation);
+
+        // Unparseable numbers can only be compared as typed, so "not-a-phone" matches itself for the SMS-less path.
+        $matches =
+            $phone !== null && $confirmation !== null
+                ? $phone === $confirmation
+                : trim($this->customerPhone) === trim($this->customerPhoneConfirmation);
+
+        if (!$matches) {
+            throw ValidationException::withMessages([
+                'customerPhoneConfirmation' => 'Mobile numbers do not match.',
+            ]);
+        }
+    }
+
     /**
      * Holds the seats for 15 minutes; null (with the reason shown to the buyer) when the tier or zone is sold out.
      */
@@ -911,12 +940,14 @@ class EventShow extends Component
                 'customerName' => ['required', 'string', 'max:255'],
                 'customerEmail' => ['required', 'string', 'email', 'max:255'],
                 'customerPhone' => ['required', 'string', 'max:50'],
+                'customerPhoneConfirmation' => ['required', 'string', 'max:50'],
                 ...$fieldRules,
             ],
             [
                 ...$messages,
                 'subdivisionId.required' =>
                     'Choose your ' . strtolower($organization->subdivision_label) . ' to continue.',
+                'customerPhoneConfirmation.required' => 'Mobile numbers do not match.',
             ],
         ];
     }

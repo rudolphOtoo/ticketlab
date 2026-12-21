@@ -95,6 +95,7 @@ describe('archiving', function (): void {
             ->set('customerName', 'Ama Owusu')
             ->set('customerEmail', 'ama@example.com')
             ->set('customerPhone', '0244123456')
+            ->set('customerPhoneConfirmation', '0244123456')
             ->set('subdivisionId', $this->zone->id)
             ->checkoutAsShown()
             ->assertHasErrors(['payment' => 'This event is archived, so sales are closed.']);
@@ -194,6 +195,7 @@ describe('cancelling', function (): void {
             ->set('customerName', 'Ama Owusu')
             ->set('customerEmail', 'ama@example.com')
             ->set('customerPhone', '0244123456')
+            ->set('customerPhoneConfirmation', '0244123456')
             ->set('subdivisionId', $this->zone->id)
             ->checkoutAsShown()
             ->assertHasErrors(['payment' => 'This event has been cancelled, so sales are closed.']);
