@@ -126,21 +126,22 @@ final readonly class OrderSmsNotifier
 
         foreach (preg_split('/\R/', $template) ?: [] as $line) {
             $hadEmptyPlaceholder = false;
-            $rendered = preg_replace_callback(
-                '/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/',
-                static function (array $match) use ($values, &$hadEmptyPlaceholder): string {
-                    if (!array_key_exists($match[1], $values)) {
-                        return $match[0];
-                    }
+            $rendered =
+                preg_replace_callback(
+                    '/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/',
+                    static function (array $match) use ($values, &$hadEmptyPlaceholder): string {
+                        if (!array_key_exists($match[1], $values)) {
+                            return $match[0];
+                        }
 
-                    if ($values[$match[1]] === '') {
-                        $hadEmptyPlaceholder = true;
-                    }
+                        if ($values[$match[1]] === '') {
+                            $hadEmptyPlaceholder = true;
+                        }
 
-                    return $values[$match[1]];
-                },
-                $line,
-            ) ?? $line;
+                        return $values[$match[1]];
+                    },
+                    $line,
+                ) ?? $line;
 
             $trimmed = trim($rendered);
 

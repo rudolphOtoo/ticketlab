@@ -67,10 +67,7 @@ test('custom pay-later template keeps a literal Note line and blank lines', func
 });
 
 test('render drops lines that an empty placeholder leaves bare and keeps unknown placeholders', function (): void {
-    $message = OrderSmsNotifier::render(
-        "Note:\nPasses: {{passes}}\nUnknown: {{nope}}\n\nBye",
-        ['passes' => ''],
-    );
+    $message = OrderSmsNotifier::render("Note:\nPasses: {{passes}}\nUnknown: {{nope}}\n\nBye", ['passes' => '']);
 
     expect($message)->toBe("Note:\nUnknown: {{nope}}\n\nBye");
 });
