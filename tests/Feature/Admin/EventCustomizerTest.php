@@ -438,6 +438,16 @@ test('sms template studio renders live preview with sample values and defaults',
     $component = Livewire::actingAs($user)->test(EventCustomizer::class, ['eventId' => $event->id]);
     $html = $component->html();
 
+    preg_match('/x-data="smsTemplatePreview\(JSON\.parse\(\'(.*?)\'\)\)"/', $html, $matches);
+    expect($matches)->toHaveCount(2);
+
+    $previewConfig = json_decode(
+        json_decode('"' . $matches[1] . '"', true, 512, JSON_THROW_ON_ERROR),
+        true,
+        512,
+        JSON_THROW_ON_ERROR,
+    );
+
     expect($html)
         ->toContain('data-sms-template-studio')
         ->toContain('data-sms-preview="pay_later"')
@@ -455,12 +465,13 @@ test('sms template studio renders live preview with sample values and defaults',
         ->toContain('TKT-SAMPLE-001')
         ->toContain('51.00')
         ->toContain('1 Jan 2027')
-        ->toContain('/tickets/TKT-SAMPLE-001')
         ->toContain('smsTemplatePreview(')
         ->not->toContain('gsm7Extended()')
         ->not->toContain('function isGsm7(')
         ->not->toContain('function summarize(')
         ->not->toContain('function render(');
+
+    expect($previewConfig['values']['link'])->toBe(rtrim((string) config('app.url'), '/') . '/tickets/TKT-SAMPLE-001');
 
     $component
         ->set('sms_pay_later_template', 'Hi {{event_title}} {{reg_no}}')
