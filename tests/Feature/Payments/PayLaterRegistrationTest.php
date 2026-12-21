@@ -68,7 +68,11 @@ test('buyer can register now and pay later without holding seats or issuing tick
         ->and($order->metadata['registration_mode'] ?? null)
         ->toBe('pay_later')
         ->and($order->metadata['quantity'] ?? null)
-        ->toBe(2);
+        ->toBe(2)
+        ->and($order->subdivision_id)
+        ->toBe($this->zone->id)
+        ->and($order->metadata['subdivision_id'] ?? null)
+        ->toBe($this->zone->id);
 
     expect(Attendee::query()->count())->toBe(0);
     expect(

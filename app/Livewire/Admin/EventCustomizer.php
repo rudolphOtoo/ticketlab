@@ -234,7 +234,9 @@ class EventCustomizer extends Component
         $events = Event::query()->where('organization_id', $this->organizationId)->orderByDesc('id')->get();
 
         // The switcher already lists every event, so the selected one is picked from it rather than queried again.
-        $currentEvent = $events->firstWhere('id', $this->selectedEventId)?->loadMissing('organization');
+        $currentEvent = $events
+            ->firstWhere('id', $this->selectedEventId)
+            ?->loadMissing(['organization', 'ticketTypes']);
 
         $speakers = Collection::empty();
         $schedules = Collection::empty();

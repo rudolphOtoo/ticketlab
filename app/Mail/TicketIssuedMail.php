@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mail;
 
 use App\Models\Order;
+use App\Support\WhatsAppGroupLink;
 use App\Support\ZoneVenue;
 use Illuminate\Mail\Attachment;
 use Illuminate\Mail\Mailable;
@@ -88,22 +89,30 @@ class TicketIssuedMail extends Mailable
             $seen[$zoneId] = true;
             $eventZone = $zonesBySubdivision->get($zoneId);
 
-            if ($eventZone !== null && filled($eventZone->whatsapp_group_link)) {
-                $links[] = [
-                    'name' => $attendee->subdivision->name ?? $this->order->subdivision->name ?? 'your zone',
-                    'url' => (string) $eventZone->whatsapp_group_link,
-                ];
+            if ($eventZone !== null) {
+                $url = WhatsAppGroupLink::sanitize($eventZone->whatsapp_group_link);
+
+                if ($url !== null) {
+                    $links[] = [
+                        'name' => $attendee->subdivision->name ?? $this->order->subdivision->name ?? 'your zone',
+                        'url' => $url,
+                    ];
+                }
             }
         }
 
         if ($seen === [] && $this->order->subdivision_id !== null) {
             $eventZone = $zonesBySubdivision->get($this->order->subdivision_id);
 
-            if ($eventZone !== null && filled($eventZone->whatsapp_group_link)) {
-                $links[] = [
-                    'name' => $this->order->subdivision->name ?? 'your zone',
-                    'url' => (string) $eventZone->whatsapp_group_link,
-                ];
+            if ($eventZone !== null) {
+                $url = WhatsAppGroupLink::sanitize($eventZone->whatsapp_group_link);
+
+                if ($url !== null) {
+                    $links[] = [
+                        'name' => $this->order->subdivision->name ?? 'your zone',
+                        'url' => $url,
+                    ];
+                }
             }
         }
 

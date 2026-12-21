@@ -134,6 +134,27 @@ test('an organisation admin edits every zone venue', function () {
         ->toBe(['Sekondi', 'Tarkwa', 'Sefwi Bekwai', 'Cape Coast', 'Foso', 'Winneba']);
 });
 
+test('zone admins can only save trusted https whatsapp invite links', function () {
+    $admin = User::factory()->create(['organization_id' => $this->org->id, 'role' => 'admin']);
+    $this->actingAs($admin);
+    ActiveEvent::set($this->event);
+
+    foreach (['javascript:alert(1)', 'http://chat.whatsapp.com/invite', 'https://evil.test/invite'] as $unsafeLink) {
+        Livewire::test(ZoneVenues::class)
+            ->set("forms.{$this->capeCoast->id}.whatsapp_group_link", $unsafeLink)
+            ->call('save', $this->capeCoast->id)
+            ->assertHasErrors("forms.{$this->capeCoast->id}.whatsapp_group_link");
+    }
+
+    Livewire::test(ZoneVenues::class)
+        ->set("forms.{$this->capeCoast->id}.whatsapp_group_link", '  https://wa.me/233244000111  ')
+        ->call('save', $this->capeCoast->id)
+        ->assertHasNoErrors();
+
+    expect(EventZone::query()->where('subdivision_id', $this->capeCoast->id)->value('whatsapp_group_link'))
+        ->toBe('https://wa.me/233244000111');
+});
+
 test('a zone admin edits only their own zone venue and is refused for another zone', function () {
     $kumasiAdmin = User::factory()->create([
         'organization_id' => $this->org->id,
