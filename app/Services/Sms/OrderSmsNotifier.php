@@ -76,15 +76,19 @@ final readonly class OrderSmsNotifier
     public static function payLaterMessage(Order $order, ?string $eventTitle = null, ?Event $event = null): string
     {
         $template = self::template($event?->sms_pay_later_template, self::DEFAULT_PAY_LATER_TEMPLATE);
+        $values = self::values($order, $eventTitle ?? self::eventTitle($order, $event));
+        unset($values['passes']);
 
-        return self::render($template, self::values($order, $eventTitle ?? self::eventTitle($order, $event)));
+        return self::render($template, $values);
     }
 
     public static function paidMessage(Order $order, int $passCount, ?Event $event = null): string
     {
         $template = self::template($event?->sms_paid_template, self::DEFAULT_PAID_TEMPLATE);
+        $values = self::values($order, self::eventTitle($order, $event), $passCount);
+        unset($values['pay_deadline']);
 
-        return self::render($template, self::values($order, self::eventTitle($order, $event), $passCount));
+        return self::render($template, $values);
     }
 
     /**

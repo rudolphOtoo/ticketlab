@@ -980,7 +980,7 @@ export function normalizePhone(value) {
     if (digits.startsWith('00')) digits = digits.slice(2);
     if (digits.startsWith('0') && digits.length === 10) digits = `233${digits.slice(1)}`;
     if (digits.length === 9 && /^[235][0-9]{8}$/.test(digits)) digits = `233${digits}`;
-    return digits;
+    return /^[1-9][0-9]{7,14}$/.test(digits) ? digits : '';
 }
 
 export function validateFieldValue(field, value, attendeeNumber = null) {

@@ -480,7 +480,7 @@
                         <div class="space-y-2">
                             <label class="block text-xs font-semibold text-[var(--text-secondary)]">Paid Ticket Confirmation SMS</label>
                             <div class="flex flex-wrap gap-2" data-sms-chip-group="paid">
-                                @foreach (['event_title', 'reg_no', 'reference', 'currency', 'fee', 'pay_deadline', 'link', 'passes'] as $key)
+                                @foreach (['event_title', 'reg_no', 'reference', 'currency', 'fee', 'link', 'passes'] as $key)
                                     @php($token = '{' . '{' . $key . '}' . '}')
                                     <button
                                         type="button"

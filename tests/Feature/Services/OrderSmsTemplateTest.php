@@ -46,9 +46,9 @@ test('pay-later default template renders required fields', function (): void {
     );
 });
 
-test('custom pay-later template keeps a literal Note line and drops only empty placeholder lines', function (): void {
+test('custom pay-later template keeps a literal Note line and blank lines', function (): void {
     $this->event->update([
-        'sms_pay_later_template' => "Hi {{event_title}}\nNote:\n\nPasses: {{passes}}\nPay {{currency}} {{fee}}",
+        'sms_pay_later_template' => "Hi {{event_title}}\nNote:\n\nPay {{currency}} {{fee}}",
     ]);
 
     $order = Order::factory()->create([
@@ -64,6 +64,34 @@ test('custom pay-later template keeps a literal Note line and drops only empty p
     $message = OrderSmsNotifier::payLaterMessage($order, null, $this->event);
 
     expect($message)->toBe("Hi Praise Summit\nNote:\n\nPay GHS 10.00");
+});
+
+test('render drops lines that an empty placeholder leaves bare and keeps unknown placeholders', function (): void {
+    $message = OrderSmsNotifier::render(
+        "Note:\nPasses: {{passes}}\nUnknown: {{nope}}\n\nBye",
+        ['passes' => ''],
+    );
+
+    expect($message)->toBe("Note:\nUnknown: {{nope}}\n\nBye");
+});
+
+test('template placeholders that belong to the other message type stay unchanged', function (): void {
+    $this->event->update([
+        'sms_pay_later_template' => 'Pay later {{passes}}',
+        'sms_paid_template' => 'Paid by {{pay_deadline}}',
+    ]);
+
+    $order = Order::factory()->create([
+        'organization_id' => $this->org->id,
+        'reference' => 'TL-REF-MIX',
+        'gross_amount' => 10,
+        'currency' => 'GHS',
+        'payment_status' => OrderStatus::AwaitingPayment,
+        'metadata' => ['event_id' => $this->event->id],
+    ]);
+
+    expect(OrderSmsNotifier::payLaterMessage($order, null, $this->event))->toBe('Pay later {{passes}}');
+    expect(OrderSmsNotifier::paidMessage($order, 1, $this->event))->toBe('Paid by {{pay_deadline}}');
 });
 
 test('pay-later uses per-event template override', function (): void {

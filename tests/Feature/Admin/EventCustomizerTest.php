@@ -391,14 +391,15 @@ test('sms template editors render placeholder chips with passes only on paid tem
         '{{reference}}',
         '{{currency}}',
         '{{fee}}',
-        '{{pay_deadline}}',
         '{{link}}',
     ] as $token) {
         expect($payLater)->toContain('data-sms-token="' . $token . '"');
         expect($paid)->toContain('data-sms-token="' . $token . '"');
     }
 
+    expect($payLater)->toContain('data-sms-token="{{pay_deadline}}"');
     expect($payLater)->not->toContain('data-sms-token="{{passes}}"');
+    expect($paid)->not->toContain('data-sms-token="{{pay_deadline}}"');
     expect($paid)->toContain('data-sms-token="{{passes}}"')->toContain('(paid only)');
 });
 

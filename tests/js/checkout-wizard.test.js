@@ -273,6 +273,12 @@ describe('mobile number confirmation', () => {
         expect(normalizePhone('244000000')).toBe('233244000000');
     });
 
+    it('returns an empty string for numbers that fail the server E.164 rule', () => {
+        expect(normalizePhone('123-4567')).toBe('');
+        expect(normalizePhone('not-a-phone')).toBe('');
+        expect(normalizePhone('01234567890')).toBe('');
+    });
+
     it('blocks advancing the details step when the confirmation is empty or mismatched', () => {
         const component = makeCheckout();
         component.$wire.customerName = 'Ama Mensah';
