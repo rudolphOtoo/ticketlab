@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import ticketCheckout, { isValidEmail, isValidPhone, shouldUseChoiceCards, validateFieldValue, visibleSteps } from '../../resources/js/checkout/ticket-checkout.js';
+import ticketCheckout, { isValidEmail, isValidPhone, normalizePhone, shouldUseChoiceCards, validateFieldValue, visibleSteps } from '../../resources/js/checkout/ticket-checkout.js';
 
 const orderConfig = (offer = null) => ({
     tiers: [{ id: 1, name: 'Standard', price: 5000, onSale: true, status: null, limitedAt: 10, seats: { 0: 50 } }],
@@ -81,7 +81,7 @@ const makeCheckout = (overrides = {}) => {
         ...overrides,
     });
     component.$root = { querySelector: () => null };
-    component.$wire = { customFieldResponses: {}, customerName: '', customerEmail: '', customerPhone: '' };
+    component.$wire = { customFieldResponses: {}, customerName: '', customerEmail: '', customerPhone: '', customerPhoneConfirmation: '' };
     component.$nextTick = (fn) => fn();
     return component;
 };
@@ -216,6 +216,7 @@ describe('pay later wizard state', () => {
         component.$wire.customerName = 'Ama Mensah';
         component.$wire.customerEmail = 'ama@example.com';
         component.$wire.customerPhone = '0244000000';
+        component.$wire.customerPhoneConfirmation = '0244000000';
         let calls = 0;
         let shownTotal = null;
         component.$wire.registerWithoutPaying = async () => {
@@ -234,6 +235,7 @@ describe('pay later wizard state', () => {
         free.$wire.customerName = 'Ama Mensah';
         free.$wire.customerEmail = 'ama@example.com';
         free.$wire.customerPhone = '0244000000';
+        free.$wire.customerPhoneConfirmation = '0244000000';
         let freeCalls = 0;
         free.$wire.registerWithoutPaying = async () => { freeCalls += 1; };
 
@@ -252,6 +254,7 @@ describe('pay later wizard state', () => {
         component.$wire.customerName = 'Ama Mensah';
         component.$wire.customerEmail = 'ama@example.com';
         component.$wire.customerPhone = '0244000000';
+        component.$wire.customerPhoneConfirmation = '0244000000';
         component.open = true;
         component.goNext();
         expect(component.stepIndex).toBe(1);
@@ -259,5 +262,57 @@ describe('pay later wizard state', () => {
         component.goBack();
         expect(component.stepIndex).toBe(0);
         expect(component.stepDirection).toBe('backward');
+    });
+});
+
+describe('mobile number confirmation', () => {
+    it('normalizes local, international and nine-digit formats to the same digits', () => {
+        expect(normalizePhone('024 400 0000')).toBe('233244000000');
+        expect(normalizePhone('+233 24 400 0000')).toBe('233244000000');
+        expect(normalizePhone('00233244000000')).toBe('233244000000');
+        expect(normalizePhone('244000000')).toBe('233244000000');
+    });
+
+    it('blocks advancing the details step when the confirmation is empty or mismatched', () => {
+        const component = makeCheckout();
+        component.$wire.customerName = 'Ama Mensah';
+        component.$wire.customerEmail = 'ama@example.com';
+        component.$wire.customerPhone = '0244000000';
+        component.$wire.customerPhoneConfirmation = '';
+
+        component.goNext();
+        expect(component.stepIndex).toBe(0);
+        expect(component.clientErrors['contact.customerPhoneConfirmation']).toBe('Mobile numbers do not match.');
+
+        component.$wire.customerPhoneConfirmation = '0244000001';
+        component.goNext();
+        expect(component.stepIndex).toBe(0);
+        expect(component.clientErrorForContact('customerPhoneConfirmation')).toBe('Mobile numbers do not match.');
+    });
+
+    it('accepts a formatted confirmation of the same number and clears stale errors', () => {
+        const component = makeCheckout();
+        component.$wire.customerName = 'Ama Mensah';
+        component.$wire.customerEmail = 'ama@example.com';
+        component.$wire.customerPhone = '0244000000';
+        component.$wire.customerPhoneConfirmation = '0999999999';
+
+        component.goNext();
+        expect(component.clientErrors['contact.customerPhoneConfirmation']).toBe('Mobile numbers do not match.');
+
+        component.$wire.customerPhoneConfirmation = '+233 24 400 0000';
+        component.goNext();
+        expect(component.stepIndex).toBe(1);
+        expect(component.clientErrors['contact.customerPhoneConfirmation']).toBeUndefined();
+    });
+
+    it('keeps only the single confirmed phone number on the review step', () => {
+        const component = makeCheckout();
+        component.$wire.customerPhone = '0244000000';
+        component.$wire.customerPhoneConfirmation = '0244000000';
+
+        const phoneItems = component.reviewItems().filter((item) => item.label.toLowerCase().includes('phone'));
+        expect(phoneItems).toHaveLength(1);
+        expect(phoneItems[0].value).toBe('0244000000');
     });
 });

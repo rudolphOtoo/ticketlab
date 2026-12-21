@@ -112,7 +112,8 @@ test('checkout shows only sections relevant to the selected ticket tier and clea
     $page
         ->type('#customerName', 'Ama Mensah')
         ->type('#customerEmail', 'ama@example.com')
-        ->type('#customerPhone', '0244000000');
+        ->type('#customerPhone', '0244000000')
+        ->type('#customerPhoneConfirmation', '0244000000');
     $page->click('[data-step-next]')->wait(0.3);
     $page->assertSee('Additional information');
     expect(visible_question_count($page, 'phone_number'))->toBe(1);
@@ -172,6 +173,7 @@ test('checkout wizard blocks advance on invalid current step and allows back nav
     $page->type('#customerName', 'Ama Mensah');
     $page->type('#customerEmail', 'bad-email');
     $page->type('#customerPhone', '0244000000');
+    $page->type('#customerPhoneConfirmation', '0244000000');
     $page->click('[data-step-next]')->wait(0.3);
     $page->assertSee('Please enter a valid email address.');
 
@@ -193,6 +195,7 @@ test('checkout wizard records direction and disables transforms for reduced moti
     $page->type('#customerName', 'Ama Mensah');
     $page->type('#customerEmail', 'ama@example.com');
     $page->type('#customerPhone', '0244000000');
+    $page->type('#customerPhoneConfirmation', '0244000000');
 
     expect($page->script("document.querySelector('form[data-step-direction]').dataset.stepDirection"))->toBe('forward');
 
@@ -223,6 +226,7 @@ test('a buyer can save a registration without holding seats or issuing a pass', 
     $page->type('#customerName', 'Ama Mensah');
     $page->type('#customerEmail', 'ama@example.com');
     $page->type('#customerPhone', '0244000000');
+    $page->type('#customerPhoneConfirmation', '0244000000');
     $page->click('[data-step-next]')->wait(0.3);
     $page->assertSee('Additional information');
     $page->type('[data-question-key="phone_number"] input', '0244000000');

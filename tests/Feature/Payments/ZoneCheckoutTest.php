@@ -49,6 +49,7 @@ function buy_in_zone(object $test, ?Subdivision $zone, int $quantity = 1): \Live
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->checkoutAsShown();
 }
 
@@ -389,6 +390,7 @@ test('a tampered client total is refused before any seat is held or payment open
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('clientTotalPesewas', $shown + $offsetPesewas)
         ->call('startCheckout')
         ->assertHasErrors(['clientTotalPesewas' => EventShow::CHANGED_MESSAGE])
@@ -411,6 +413,7 @@ test('a checkout without the shown total is refused', function (): void {
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->call('startCheckout')
         ->assertHasErrors(['clientTotalPesewas' => 'required']);
 
@@ -428,6 +431,7 @@ test('a price change after the page loaded refuses Pay and sends the new price f
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         // What the page showed at the old price of GHS 100.
         ->set('clientTotalPesewas', PaystackFeeCalculator::grossPesewas(100.0));
 
@@ -463,7 +467,8 @@ test('seats running out after the page loaded refuses Pay with the reason and fr
         ->set('subdivisionId', $this->kumasi->id)
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
-        ->set('customerPhone', '0244000000');
+        ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000');
 
     app(TicketReservationService::class)->holdOrReuse($this->vip, 2, 'someone-else', $this->kumasi->id);
 

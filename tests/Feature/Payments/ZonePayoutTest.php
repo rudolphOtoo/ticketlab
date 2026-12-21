@@ -78,6 +78,7 @@ function buy_ticket(object $test, ?Subdivision $zone, int $quantity = 1): Testab
         ->set('customerName', 'Esi Owusu')
         ->set('customerEmail', 'esi@example.com')
         ->set('customerPhone', '0244000111')
+        ->set('customerPhoneConfirmation', '0244000111')
         ->checkoutAsShown();
 }
 

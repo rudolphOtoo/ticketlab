@@ -723,6 +723,23 @@
                                 <p x-show="clientErrorForContact('customerPhone')" x-text="clientErrorForContact('customerPhone')" x-cloak class="mt-1 text-xs text-rose-500" aria-live="polite"></p>
                                 @error('customerPhone') <p class="mt-1 text-xs text-rose-500" data-server-error data-error-step="contact">{{ $message }}</p> @enderror
                             </div>
+
+                            <div class="sm:col-start-2">
+                                <label for="customerPhoneConfirmation" class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Confirm mobile number <span class="text-rose-500">*</span></label>
+                                <input
+                                    id="customerPhoneConfirmation"
+                                    type="tel"
+                                    wire:model="customerPhoneConfirmation"
+                                    autocomplete="off"
+                                    inputmode="tel"
+                                    maxlength="50"
+                                    class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3.5 py-2.5 text-xs shadow-xs focus:border-[var(--border-focused)] focus:outline-hidden"
+                                    placeholder="0244123456"
+                                    data-contact-field="customerPhoneConfirmation"
+                                />
+                                <p x-show="clientErrorForContact('customerPhoneConfirmation')" x-text="clientErrorForContact('customerPhoneConfirmation')" x-cloak class="mt-1 text-xs text-rose-500" aria-live="polite"></p>
+                                @error('customerPhoneConfirmation') <p class="mt-1 text-xs text-rose-500" data-server-error data-error-step="contact">{{ $message }}</p> @enderror
+                            </div>
                         </div>
                         <p class="text-[11px] text-[var(--text-secondary)]">Your confirmation and ticket access will be sent to the email/phone above.</p>
 
@@ -1035,22 +1052,24 @@
                                 >
                                     <span x-text="payLabel()">Reserve Seats & Pay with Paystack →</span>
                                 </button>
-                                <button
-                                    type="button"
-                                    x-show="totals.gross > 0"
-                                    x-cloak
-                                    @click="registerPayLater()"
-                                    class="inline-flex w-full items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-2.5 px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition press-scale disabled:cursor-wait disabled:opacity-70 cursor-pointer motion-reduce:transition-none"
-                                    :disabled="paying || registering"
-                                    :aria-busy="registering"
-                                    data-register-pay-later
-                                >
-                                    <span x-show="! registering">Register now, pay later</span>
-                                    <span x-show="registering" x-cloak>Saving registration...</span>
-                                </button>
-                                <p x-show="totals.gross > 0" x-cloak class="text-[10px] leading-4 text-[var(--text-secondary)]">
-                                    Pay later saves your registration only. Seats are not reserved and no QR pass/ticket is issued until you complete payment.
-                                </p>
+                                @if ($event->allowsPayLater())
+                                    <button
+                                        type="button"
+                                        x-show="totals.gross > 0"
+                                        x-cloak
+                                        @click="registerPayLater()"
+                                        class="inline-flex w-full items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-2.5 px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition press-scale disabled:cursor-wait disabled:opacity-70 cursor-pointer motion-reduce:transition-none"
+                                        :disabled="paying || registering"
+                                        :aria-busy="registering"
+                                        data-register-pay-later
+                                    >
+                                        <span x-show="! registering">Register now, pay later</span>
+                                        <span x-show="registering" x-cloak>Saving registration...</span>
+                                    </button>
+                                    <p x-show="totals.gross > 0" x-cloak class="text-[10px] leading-4 text-[var(--text-secondary)]">
+                                        Pay later saves your registration only. Seats are not reserved and no QR pass/ticket is issued until you complete payment.
+                                    </p>
+                                @endif
                             </div>
                         </div>
                     </div>

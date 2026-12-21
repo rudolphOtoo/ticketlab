@@ -635,11 +635,20 @@ export default function ticketCheckout(config = readConfig()) {
                 const name = String(this.$wire?.customerName ?? '').trim();
                 const email = String(this.$wire?.customerEmail ?? '').trim();
                 const phone = String(this.$wire?.customerPhone ?? '').trim();
+                const phoneConfirmation = String(this.$wire?.customerPhoneConfirmation ?? '').trim();
                 if (name === '') errors['contact.customerName'] = 'Please enter your full name.';
                 if (email === '') errors['contact.customerEmail'] = 'Please enter your email address.';
                 else if (! isValidEmail(email)) errors['contact.customerEmail'] = 'Please enter a valid email address.';
                 if (phone === '') errors['contact.customerPhone'] = 'Please enter your mobile phone number.';
                 else if (! isValidPhone(phone)) errors['contact.customerPhone'] = 'Please enter a valid phone number.';
+                const phoneDigits = normalizePhone(phone);
+                const confirmationDigits = normalizePhone(phoneConfirmation);
+                const phoneMatches = phoneDigits !== '' && confirmationDigits !== ''
+                    ? phoneDigits === confirmationDigits
+                    : phone === phoneConfirmation;
+                if (phoneConfirmation === '' || ! phoneMatches) {
+                    errors['contact.customerPhoneConfirmation'] = 'Mobile numbers do not match.';
+                }
             } else if (step.kind === 'review') {
                 // no field-level validation; final submit revalidates server-side.
             } else {
@@ -669,6 +678,7 @@ export default function ticketCheckout(config = readConfig()) {
                 delete this.clientErrors['contact.customerName'];
                 delete this.clientErrors['contact.customerEmail'];
                 delete this.clientErrors['contact.customerPhone'];
+                delete this.clientErrors['contact.customerPhoneConfirmation'];
             }
             this.clientErrors = { ...this.clientErrors, ...errors };
 
@@ -689,6 +699,7 @@ export default function ticketCheckout(config = readConfig()) {
                 if (key === 'contact.customerName') el = root.querySelector('#customerName');
                 else if (key === 'contact.customerEmail') el = root.querySelector('#customerEmail');
                 else if (key === 'contact.customerPhone') el = root.querySelector('#customerPhone');
+                else if (key === 'contact.customerPhoneConfirmation') el = root.querySelector('#customerPhoneConfirmation');
                 else {
                     // key is like customFieldResponses.foo or ...foo__per_attendee.0
                     const match = key.match(/^customFieldResponses\.(.+?)(?:__per_attendee\.(\d+))?$/);
@@ -962,6 +973,14 @@ export function isValidEmail(value) {
 
 export function isValidPhone(value) {
     return /^[0-9+()\-\s]{7,50}$/.test(String(value).trim());
+}
+
+export function normalizePhone(value) {
+    let digits = String(value ?? '').replace(/\D+/g, '');
+    if (digits.startsWith('00')) digits = digits.slice(2);
+    if (digits.startsWith('0') && digits.length === 10) digits = `233${digits.slice(1)}`;
+    if (digits.length === 9 && /^[235][0-9]{8}$/.test(digits)) digits = `233${digits}`;
+    return digits;
 }
 
 export function validateFieldValue(field, value, attendeeNumber = null) {

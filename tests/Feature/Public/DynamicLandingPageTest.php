@@ -176,6 +176,7 @@ class DynamicLandingPageTest extends TestCase
             ->set('customerName', 'John Doe')
             ->set('customerEmail', 'john@example.com')
             ->set('customerPhone', '123456789')
+            ->set('customerPhoneConfirmation', '123456789')
             ->set('formResponses', ['dietary' => ''])
             ->call('startCheckout', app(TicketReservationService::class))
             ->assertHasErrors(['formResponses.dietary']);

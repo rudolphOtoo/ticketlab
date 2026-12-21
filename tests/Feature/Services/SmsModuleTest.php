@@ -80,6 +80,7 @@ test('fulfilling an order does NOT queue SendTicketSms when sms is disabled', fu
         ->set('customerName', 'Kofi Boateng')
         ->set('customerEmail', 'kofi@example.com')
         ->set('customerPhone', '0244998877')
+        ->set('customerPhoneConfirmation', '0244998877')
         ->set('subdivisionId', $this->zone->id)
         ->checkoutAsShown()
         ->assertHasNoErrors();
@@ -115,6 +116,7 @@ test('fulfilling an order queues SendTicketSms when sms is enabled', function ()
         ->set('customerName', 'Kofi Boateng')
         ->set('customerEmail', 'kofi@example.com')
         ->set('customerPhone', '0244998877')
+        ->set('customerPhoneConfirmation', '0244998877')
         ->set('subdivisionId', $this->zone->id)
         ->checkoutAsShown()
         ->assertHasNoErrors();

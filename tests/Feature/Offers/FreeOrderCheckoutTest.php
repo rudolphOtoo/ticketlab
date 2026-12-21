@@ -63,6 +63,7 @@ test('a 100% offer produces a free order and issues tickets without paystack', f
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->set('offerCode', 'FREE100')
         ->call('applyOffer')
         ->assertHasNoErrors()

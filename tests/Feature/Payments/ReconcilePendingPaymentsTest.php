@@ -40,6 +40,7 @@ beforeEach(function (): void {
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->checkoutAsShown()
         ->assertHasNoErrors();
 

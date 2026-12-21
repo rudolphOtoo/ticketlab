@@ -165,6 +165,7 @@ test('pay sends the choice to the server once, which holds the seats at the tota
         ->type('#customerName', 'Ama Mensah')
         ->type('#customerEmail', 'ama@example.com')
         ->type('#customerPhone', '0244000000')
+        ->type('#customerPhoneConfirmation', '0244000000')
         ->click('[data-step-next]')
         ->wait(0.3);
     $page->assertSee('Review & confirm')->assertSee('VIP')->assertSee('Zone B')->assertSee('GHS 203.98');
@@ -220,6 +221,7 @@ function open_checkout(object $page, string $tier, string $zone, int $quantity =
         ->type('#customerName', 'Ama Mensah')
         ->type('#customerEmail', 'ama@example.com')
         ->type('#customerPhone', '0244000000')
+        ->type('#customerPhoneConfirmation', '0244000000')
         ->click('[data-step-next]')
         ->wait(0.3)
         ->assertSee('Review & confirm');
