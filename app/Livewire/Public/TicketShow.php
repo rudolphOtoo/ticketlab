@@ -23,6 +23,7 @@ use App\Services\Payment\QrCodeService;
 use App\Services\Reservation\TicketReservationService;
 use App\Services\Reservation\TicketSoldOutException;
 use App\Services\Zones\ZoneAssignment;
+use App\Support\WhatsAppGroupLink;
 use App\Support\ZoneVenue;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Client\RequestException;
@@ -404,29 +405,40 @@ class TicketShow extends Component
         $orderTicketType = $this->orderTicketType($order, $event);
 
         $whatsappLinks = [];
-        if ($order->payment_status === OrderStatus::Paid && $event !== null) {
+        if (
+            in_array($order->payment_status, [OrderStatus::Paid, OrderStatus::AwaitingPayment], true)
+            && $event !== null
+        ) {
             $zonesBySubdivision = $event->zones->keyBy('subdivision_id');
             $seen = [];
+            $zoneNames = [];
+            foreach ($organization->subdivisions as $subdivision) {
+                $zoneNames[$subdivision->id] = $subdivision->name;
+            }
+            $orderZoneId = $this->orderZoneId($order);
+
             foreach ($attendees as $attendee) {
-                $zoneId = $attendee->subdivision_id ?? $order->subdivision_id;
+                $zoneId = $attendee->subdivision_id ?? $orderZoneId;
                 if ($zoneId === null || isset($seen[$zoneId])) {
                     continue;
                 }
                 $seen[$zoneId] = true;
                 $eventZone = $zonesBySubdivision->get($zoneId);
-                if ($eventZone !== null && filled($eventZone->whatsapp_group_link)) {
+                $url = WhatsAppGroupLink::sanitize($eventZone?->whatsapp_group_link);
+                if ($eventZone !== null && $url !== null) {
                     $whatsappLinks[] = [
-                        'name' => $attendee->subdivision->name ?? $order->subdivision->name ?? 'your zone',
-                        'url' => $eventZone->whatsapp_group_link,
+                        'name' => $zoneNames[$zoneId] ?? 'your zone',
+                        'url' => $url,
                     ];
                 }
             }
-            if ($seen === [] && $order->subdivision_id !== null) {
-                $eventZone = $zonesBySubdivision->get($order->subdivision_id);
-                if ($eventZone !== null && filled($eventZone->whatsapp_group_link)) {
+            if ($seen === [] && $orderZoneId !== null) {
+                $eventZone = $zonesBySubdivision->get($orderZoneId);
+                $url = WhatsAppGroupLink::sanitize($eventZone?->whatsapp_group_link);
+                if ($eventZone !== null && $url !== null) {
                     $whatsappLinks[] = [
-                        'name' => $order->subdivision->name ?? 'your zone',
-                        'url' => $eventZone->whatsapp_group_link,
+                        'name' => $zoneNames[$orderZoneId] ?? 'your zone',
+                        'url' => $url,
                     ];
                 }
             }
@@ -517,6 +529,17 @@ class TicketShow extends Component
     private static function waitText(int $seconds): string
     {
         return $seconds < 90 ? max(1, $seconds) . ' seconds' : (int) ceil($seconds / 60) . ' minutes';
+    }
+
+    private function orderZoneId(Order $order): ?int
+    {
+        if ($order->subdivision_id !== null) {
+            return $order->subdivision_id;
+        }
+
+        $metadataZoneId = $order->metadata['subdivision_id'] ?? null;
+
+        return is_numeric($metadataZoneId) ? (int) $metadataZoneId : null;
     }
 
     private function orderEvent(Order $order): ?Event
