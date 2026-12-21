@@ -8,7 +8,9 @@ use App\Models\Event;
 use App\Models\EventZone;
 use App\Models\Subdivision;
 use App\Models\User;
+use App\Rules\WhatsAppGroupUrl;
 use App\Support\ActiveEvent;
+use App\Support\WhatsAppGroupLink;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
@@ -74,7 +76,7 @@ class ZoneVenues extends Component
             "forms.{$zoneId}.address" => ['nullable', 'string', 'max:255'],
             "forms.{$zoneId}.areas" => ['nullable', 'string', 'max:1000'],
             "forms.{$zoneId}.map_url" => ['nullable', 'url:http,https', 'max:2048'],
-            "forms.{$zoneId}.whatsapp_group_link" => ['nullable', 'url', 'max:500'],
+            "forms.{$zoneId}.whatsapp_group_link" => ['nullable', 'string', 'max:500', new WhatsAppGroupUrl()],
             "forms.{$zoneId}.start_at" => ['nullable', 'date'],
             "forms.{$zoneId}.end_at" => ['nullable', 'date', "after_or_equal:forms.{$zoneId}.start_at"],
         ])['forms'][$zoneId];
@@ -88,7 +90,9 @@ class ZoneVenues extends Component
             'address' => self::blankToNull($validated['address'] ?? null),
             'areas' => $areas,
             'map_url' => self::blankToNull($validated['map_url'] ?? null),
-            'whatsapp_group_link' => self::blankToNull($validated['whatsapp_group_link'] ?? null),
+            'whatsapp_group_link' => WhatsAppGroupLink::sanitize(self::blankToNull(
+                $validated['whatsapp_group_link'] ?? null,
+            )),
             'start_at' => self::blankToNull($validated['start_at'] ?? null),
             'end_at' => self::blankToNull($validated['end_at'] ?? null),
         ]);

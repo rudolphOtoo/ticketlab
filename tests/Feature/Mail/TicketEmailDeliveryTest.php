@@ -93,6 +93,7 @@ it('emails the passes right after payment is confirmed, exactly once, without th
         ->set('customerName', 'Kofi Boateng')
         ->set('customerEmail', 'kofi@example.com')
         ->set('customerPhone', '0244998877')
+        ->set('customerPhoneConfirmation', '0244998877')
         ->set('subdivisionId', $this->zone->id)
         ->checkoutAsShown()
         ->assertHasNoErrors();

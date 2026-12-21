@@ -70,6 +70,12 @@ class EventCustomizer extends Component
 
     public bool $is_public = true;
 
+    public bool $pay_later_enabled = false;
+
+    public string $sms_pay_later_template = '';
+
+    public string $sms_paid_template = '';
+
     public function mount(?int $eventId = null): void
     {
         $user = auth()->user();
@@ -117,6 +123,9 @@ class EventCustomizer extends Component
         $this->show_schedule = (bool) ($custom['show_schedule'] ?? true);
         $this->show_faqs = (bool) ($custom['show_faqs'] ?? true);
         $this->is_public = $event->is_public;
+        $this->pay_later_enabled = (bool) $event->pay_later_enabled;
+        $this->sms_pay_later_template = (string) ($event->sms_pay_later_template ?? '');
+        $this->sms_paid_template = (string) ($event->sms_paid_template ?? '');
     }
 
     public function saveBrandAndHero(): void
@@ -136,6 +145,7 @@ class EventCustomizer extends Component
             'show_schedule' => ['boolean'],
             'show_faqs' => ['boolean'],
             'is_public' => ['boolean'],
+            'pay_later_enabled' => ['boolean'],
         ]);
 
         $event = $this->getCurrentEvent();
@@ -172,10 +182,39 @@ class EventCustomizer extends Component
             'end_at' => filled($this->end_at) ? $this->end_at : null,
             'banner_path' => $banner !== '' ? $banner : null,
             'is_public' => $this->is_public,
+            'pay_later_enabled' => $this->pay_later_enabled,
             'customization' => $customization,
         ]);
 
         $this->flashMessage = 'Event branding and hero configuration saved successfully.';
+    }
+
+    public function saveSmsTemplates(): void
+    {
+        $this->validate([
+            'sms_pay_later_template' => ['nullable', 'string', 'max:1000'],
+            'sms_paid_template' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $event = $this->getCurrentEvent();
+
+        if ($event === null) {
+            throw ValidationException::withMessages([
+                'sms_pay_later_template' => 'An active event must exist before saving SMS templates.',
+            ]);
+        }
+
+        $event->update([
+            'sms_pay_later_template' => filled(trim($this->sms_pay_later_template))
+                ? trim($this->sms_pay_later_template)
+                : null,
+            'sms_paid_template' => filled(trim($this->sms_paid_template)) ? trim($this->sms_paid_template) : null,
+        ]);
+
+        $fresh = $event->fresh();
+        $this->sms_pay_later_template = (string) ($fresh->sms_pay_later_template ?? '');
+        $this->sms_paid_template = (string) ($fresh->sms_paid_template ?? '');
+        $this->flashMessage = 'SMS templates saved successfully.';
     }
 
     protected function getCurrentEvent(): ?Event
@@ -195,7 +234,9 @@ class EventCustomizer extends Component
         $events = Event::query()->where('organization_id', $this->organizationId)->orderByDesc('id')->get();
 
         // The switcher already lists every event, so the selected one is picked from it rather than queried again.
-        $currentEvent = $events->firstWhere('id', $this->selectedEventId)?->loadMissing('organization');
+        $currentEvent = $events
+            ->firstWhere('id', $this->selectedEventId)
+            ?->loadMissing(['organization', 'ticketTypes']);
 
         $speakers = Collection::empty();
         $schedules = Collection::empty();

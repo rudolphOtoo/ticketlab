@@ -157,6 +157,7 @@ describe('while suspended or archived', function (): void {
             ->set('customerName', 'Ama Owusu')
             ->set('customerEmail', 'ama@example.com')
             ->set('customerPhone', '0244123456')
+            ->set('customerPhoneConfirmation', '0244123456')
             ->set('subdivisionId', $this->zone->id)
             ->checkoutAsShown()
             ->assertHasErrors(['payment' => 'Sales are closed because this organisation is unavailable.']);

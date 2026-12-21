@@ -116,6 +116,7 @@ class Organization extends Model
         'sms_locked_at',
         'sms_locked_by',
         'sms_daily_limit',
+        'pay_later_enabled',
     ];
 
     /**
@@ -145,6 +146,7 @@ class Organization extends Model
             'sms_locked' => 'boolean',
             'sms_locked_at' => 'datetime',
             'sms_daily_limit' => 'integer',
+            'pay_later_enabled' => 'boolean',
         ];
     }
 
@@ -159,6 +161,7 @@ class Organization extends Model
         'paystack_locked' => false,
         'sms_uses_platform' => true,
         'sms_locked' => false,
+        'pay_later_enabled' => true,
     ];
 
     public function isActive(): bool

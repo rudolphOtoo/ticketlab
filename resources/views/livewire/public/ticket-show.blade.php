@@ -73,6 +73,15 @@
                                 <div><dt class="text-xs font-medium uppercase tracking-wide text-amber-800">Registration code</dt><dd class="font-mono text-xs">{{ $order->verification_code ?? $order->reference }}</dd></div>
                                 <div><dt class="text-xs font-medium uppercase tracking-wide text-amber-800">Reference</dt><dd class="font-mono text-xs">{{ $order->reference }}</dd></div>
                             </dl>
+                            @if ($whatsappLinks !== [])
+                                <div class="no-print mt-4 rounded-2xl border border-emerald-200 bg-white p-4 text-sm text-emerald-950" data-whatsapp-group>
+                                    <p class="font-semibold">Join Zone WhatsApp Group</p>
+                                    <p class="mt-1 text-amber-900/80">Your registration is saved as unpaid. Join your zone WhatsApp group for updates—no seat is reserved and no QR pass is issued until payment is completed.</p>
+                                    @foreach ($whatsappLinks as $link)
+                                        <p class="mt-2"><a href="{{ $link['url'] }}" target="_blank" rel="noopener noreferrer" class="font-semibold underline">{{ $link['name'] }} group</a></p>
+                                    @endforeach
+                                </div>
+                            @endif
                             @if ($canPayNow)
                                 <div class="no-print mt-5 flex flex-col gap-2 sm:flex-row">
                                     <button type="button" wire:click="payNow" wire:loading.attr="disabled" class="cursor-pointer rounded-xl bg-zinc-900 px-4 py-3 text-center text-sm font-semibold text-white transition hover:bg-zinc-700 disabled:opacity-60">

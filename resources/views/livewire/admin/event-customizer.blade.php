@@ -358,6 +358,18 @@
                                         </label>
                                     </div>
                                 @endif
+
+                                <div class="border-t border-[var(--border-hairline)] pt-3">
+                                    <label class="flex items-start justify-between gap-3 text-xs font-medium text-[var(--text-primary)] cursor-pointer">
+                                        <div>
+                                            <span class="font-bold">Allow Pay Later (Reserve Ticket)</span>
+                                            <p class="text-[10px] text-[var(--text-secondary)] font-normal mt-0.5">
+                                                When off, delegates must complete payment during checkout and no unpaid reservation SMS is sent.
+                                            </p>
+                                        </div>
+                                        <input type="checkbox" wire:model="pay_later_enabled" class="size-4 rounded-md text-[var(--color-primary)] cursor-pointer mt-0.5" />
+                                    </label>
+                                </div>
                             </div>
                         </div>
 
@@ -416,6 +428,178 @@
                     </div>
                 </div>
             </form>
+
+            @php
+                $sampleCurrency = strtoupper((string) ($currentEvent?->organization?->currency ?? 'GHS'));
+                $sampleFeeAmount = $currentEvent?->ticketTypes?->sortBy('price')->first()?->price;
+                $sampleFee = number_format((float) ($sampleFeeAmount ?? 51), 2, '.', '');
+                $sampleLink = rtrim((string) config('app.url'), '/') . '/tickets/TKT-SAMPLE-001';
+                $sampleSenderId = trim((string) ($currentEvent?->organization?->sms_sender_id ?? config('sms.arkesel.sender_id', 'GHAMSU')));
+                $smsPreviewValues = [
+                    'event_title' => (string) ($currentEvent?->title ?: 'Event'),
+                    'reg_no' => '42KYW2SR',
+                    'reference' => 'TKT-SAMPLE-001',
+                    'currency' => $sampleCurrency !== '' ? $sampleCurrency : 'GHS',
+                    'fee' => $sampleFee,
+                    'pay_deadline' => '1 Jan 2027',
+                    'link' => $sampleLink,
+                    'passes' => '2 pass(es)',
+                ];
+                $smsPreviewConfig = [
+                    'payLater' => $sms_pay_later_template,
+                    'paid' => $sms_paid_template,
+                    'values' => $smsPreviewValues,
+                    'defaults' => [
+                        'payLater' => \App\Services\Sms\OrderSmsNotifier::DEFAULT_PAY_LATER_TEMPLATE,
+                        'paid' => \App\Services\Sms\OrderSmsNotifier::DEFAULT_PAID_TEMPLATE,
+                    ],
+                    'allowed' => [
+                        'payLater' => ['event_title', 'reg_no', 'reference', 'currency', 'fee', 'pay_deadline', 'link'],
+                        'paid' => ['event_title', 'reg_no', 'reference', 'currency', 'fee', 'link', 'passes'],
+                    ],
+                    'senderId' => $sampleSenderId !== '' ? $sampleSenderId : 'GHAMSU',
+                ];
+            @endphp
+            <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6 shadow-xs space-y-4" data-sms-template-studio>
+                <div>
+                    <h3 class="text-sm font-bold text-[var(--text-primary)]">SMS Templates</h3>
+                    <p class="mt-0.5 text-xs text-[var(--text-secondary)]">Per-event messages for pay-later registration and paid ticket confirmation. Leave blank to use the system default.</p>
+                </div>
+
+                <form wire:submit="saveSmsTemplates" class="space-y-4">
+                    <div
+                        x-data="smsTemplatePreview(@js($smsPreviewConfig))"
+                        class="grid grid-cols-1 xl:grid-cols-2 gap-5"
+                    >
+                        <div class="space-y-2" data-sms-preview="pay_later">
+                            <div class="mb-1 flex items-center justify-between gap-2">
+                                <label class="block text-xs font-semibold text-[var(--text-secondary)]">Reservation (Unpaid / Pay-Later) SMS</label>
+                                <div class="text-[10px] text-[var(--text-tertiary)]">
+                                    <span x-text="summary('payLater').encoding"></span> · <span x-text="summary('payLater').length"></span> chars · <span x-text="summary('payLater').segments"></span> segment(s) · <span x-text="summary('payLater').remaining"></span> left
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap gap-2" data-sms-chip-group="pay_later">
+                                @foreach (['event_title', 'reg_no', 'reference', 'currency', 'fee', 'pay_deadline', 'link'] as $key)
+                                    @php($token = '{' . '{' . $key . '}' . '}')
+                                    <button
+                                        type="button"
+                                        data-sms-token="{{ $token }}"
+                                        @click="insert(@js($token), 'payLaterTemplate')"
+                                        class="inline-flex items-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1 font-mono text-[10px] leading-none text-[var(--text-secondary)] shadow-xs hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                                    >{{ $token }}</button>
+                                @endforeach
+                            </div>
+                            <textarea
+                                x-ref="payLaterTemplate"
+                                wire:model="sms_pay_later_template"
+                                @input="sync('payLaterTemplate')"
+                                rows="8"
+                                data-sms-textarea="pay_later"
+                                class="block w-full min-h-44 resize-y rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-3 text-sm font-mono leading-6 text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] shadow-xs focus:outline-hidden focus:border-[var(--color-primary)]"
+                                placeholder="{{ \App\Services\Sms\OrderSmsNotifier::DEFAULT_PAY_LATER_TEMPLATE }}"
+                            ></textarea>
+                            <p class="mt-1 text-[11px] text-[var(--text-tertiary)]">GSM-7: 160 chars/segment. Unicode/emoji: 70 chars/segment.</p>
+                            @error('sms_pay_later_template') <p class="text-[11px] text-rose-600">{{ $message }}</p> @enderror
+
+                            <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3">
+                                <div class="mb-2 flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2">
+                                        <p class="text-[11px] font-semibold text-[var(--text-secondary)]">Live SMS Preview</p>
+                                        <span x-show="preview('payLater').usingDefault" class="inline-flex items-center rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[9px] font-semibold text-amber-700 dark:text-amber-300">Using system default</span>
+                                    </div>
+                                    <p class="text-[10px] text-[var(--text-tertiary)]">Rendered: <span x-text="preview('payLater').sms.encoding"></span> · <span x-text="preview('payLater').sms.length"></span> chars · <span x-text="preview('payLater').sms.segments"></span> segment(s) · <span x-text="preview('payLater').sms.remaining"></span> left</p>
+                                </div>
+                                <div class="mx-auto max-w-sm rounded-[1.25rem] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 shadow-xs">
+                                    <p class="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-tertiary)]">From: <span x-text="senderId"></span></p>
+                                    <div class="min-h-16 whitespace-pre-wrap break-words rounded-2xl rounded-tl-md bg-[var(--bg-canvas)] px-3 py-2 text-[12px] leading-5 text-[var(--text-primary)]" x-text="preview('payLater').text || 'Your SMS preview will appear here.'" data-sms-preview-text="pay_later"></div>
+                                </div>
+                                <p class="mt-2 text-[10px] text-[var(--text-tertiary)]">Preview sample: {{ $smsPreviewValues['event_title'] }} · {{ $smsPreviewValues['reg_no'] }} · {{ $smsPreviewValues['currency'] }} {{ $smsPreviewValues['fee'] }} · {{ $smsPreviewValues['pay_deadline'] }}</p>
+                                <p class="mt-1 text-[10px] text-[var(--text-tertiary)]">Sender ID is added by the SMS gateway and is not counted in the body length.</p>
+                                <template x-if="preview('payLater').unknownTokens.length > 0">
+                                    <p class="mt-2 rounded-lg border border-rose-500/20 bg-rose-500/10 px-2.5 py-2 text-[10px] leading-4 text-rose-700 dark:text-rose-300" data-sms-warning="pay_later">
+                                        Unknown placeholder<span x-show="preview('payLater').unknownTokens.length > 1">s</span>:
+                                        <span class="font-mono" x-text="preview('payLater').unknownTokens.map(t => '{' + '{' + t + '}' + '}').join(', ')"></span>.
+                                        They will be sent unchanged.
+                                    </p>
+                                </template>
+                            </div>
+                            <div class="flex justify-end">
+                                <button type="button" @click="reset('payLater')" class="text-[10px] font-medium text-[var(--text-tertiary)] hover:text-[var(--text-primary)] underline underline-offset-2 cursor-pointer">Clear to use default</button>
+                            </div>
+                        </div>
+
+                        <div class="space-y-2" data-sms-preview="paid">
+                            <div class="mb-1 flex items-center justify-between gap-2">
+                                <label class="block text-xs font-semibold text-[var(--text-secondary)]">Paid Ticket Confirmation SMS</label>
+                                <div class="text-[10px] text-[var(--text-tertiary)]">
+                                    <span x-text="summary('paid').encoding"></span> · <span x-text="summary('paid').length"></span> chars · <span x-text="summary('paid').segments"></span> segment(s) · <span x-text="summary('paid').remaining"></span> left
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap gap-2" data-sms-chip-group="paid">
+                                @foreach (['event_title', 'reg_no', 'reference', 'currency', 'fee', 'link', 'passes'] as $key)
+                                    @php($token = '{' . '{' . $key . '}' . '}')
+                                    <button
+                                        type="button"
+                                        data-sms-token="{{ $token }}"
+                                        @click="insert(@js($token), 'paidTemplate')"
+                                        class="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1 font-mono text-[10px] leading-none text-[var(--text-secondary)] shadow-xs hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                                    >{{ $token }}@if ($key === 'passes')<span class="font-sans text-[9px] text-[var(--text-tertiary)]">(paid only)</span>@endif</button>
+                                @endforeach
+                            </div>
+                            <textarea
+                                x-ref="paidTemplate"
+                                wire:model="sms_paid_template"
+                                @input="sync('paidTemplate')"
+                                rows="8"
+                                data-sms-textarea="paid"
+                                class="block w-full min-h-44 resize-y rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-3 text-sm font-mono leading-6 text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] shadow-xs focus:outline-hidden focus:border-[var(--color-primary)]"
+                                placeholder="{{ \App\Services\Sms\OrderSmsNotifier::DEFAULT_PAID_TEMPLATE }}"
+                            ></textarea>
+                            <p class="mt-1 text-[11px] text-[var(--text-tertiary)]">GSM-7: 160 chars/segment. Unicode/emoji: 70 chars/segment.</p>
+                            @error('sms_paid_template') <p class="text-[11px] text-rose-600">{{ $message }}</p> @enderror
+
+                            <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3">
+                                <div class="mb-2 flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2">
+                                        <p class="text-[11px] font-semibold text-[var(--text-secondary)]">Live SMS Preview</p>
+                                        <span x-show="preview('paid').usingDefault" class="inline-flex items-center rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[9px] font-semibold text-amber-700 dark:text-amber-300">Using system default</span>
+                                    </div>
+                                    <p class="text-[10px] text-[var(--text-tertiary)]">Rendered: <span x-text="preview('paid').sms.encoding"></span> · <span x-text="preview('paid').sms.length"></span> chars · <span x-text="preview('paid').sms.segments"></span> segment(s) · <span x-text="preview('paid').sms.remaining"></span> left</p>
+                                </div>
+                                <div class="mx-auto max-w-sm rounded-[1.25rem] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 shadow-xs">
+                                    <p class="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-tertiary)]">From: <span x-text="senderId"></span></p>
+                                    <div class="min-h-16 whitespace-pre-wrap break-words rounded-2xl rounded-tl-md bg-[var(--bg-canvas)] px-3 py-2 text-[12px] leading-5 text-[var(--text-primary)]" x-text="preview('paid').text || 'Your SMS preview will appear here.'" data-sms-preview-text="paid"></div>
+                                </div>
+                                <p class="mt-2 text-[10px] text-[var(--text-tertiary)]">Preview sample: {{ $smsPreviewValues['event_title'] }} · {{ $smsPreviewValues['reg_no'] }} · {{ $smsPreviewValues['currency'] }} {{ $smsPreviewValues['fee'] }} · {{ $smsPreviewValues['passes'] }}</p>
+                                <p class="mt-1 text-[10px] text-[var(--text-tertiary)]">Sender ID is added by the SMS gateway and is not counted in the body length.</p>
+                                <template x-if="preview('paid').unknownTokens.length > 0">
+                                    <p class="mt-2 rounded-lg border border-rose-500/20 bg-rose-500/10 px-2.5 py-2 text-[10px] leading-4 text-rose-700 dark:text-rose-300" data-sms-warning="paid">
+                                        Unknown placeholder<span x-show="preview('paid').unknownTokens.length > 1">s</span>:
+                                        <span class="font-mono" x-text="preview('paid').unknownTokens.map(t => '{' + '{' + t + '}' + '}').join(', ')"></span>.
+                                        They will be sent unchanged.
+                                    </p>
+                                </template>
+                            </div>
+                            <div class="flex justify-end">
+                                <button type="button" @click="reset('paid')" class="text-[10px] font-medium text-[var(--text-tertiary)] hover:text-[var(--text-primary)] underline underline-offset-2 cursor-pointer">Clear to use default</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-[10px] text-[var(--text-secondary)]">
+                        Click a placeholder to insert it at the cursor. Preview uses sample event data and updates instantly with no server round-trip.
+                    </div>
+
+                    <div class="flex justify-end">
+                        <button
+                            type="submit"
+                            class="px-5 py-2.5 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold hover:opacity-95 transition shadow-xs press-scale cursor-pointer"
+                        >
+                            Save SMS Templates
+                        </button>
+                    </div>
+                </form>
+            </div>
         @endif
 
         <!-- Tab 2: Speakers & Guests -->

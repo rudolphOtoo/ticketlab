@@ -55,6 +55,7 @@ test('tiers that are paused or outside their sales window cannot be bought onlin
         ->set('customerName', 'Efua Mensah')
         ->set('customerEmail', 'efua@example.com')
         ->set('customerPhone', '0244000999')
+        ->set('customerPhoneConfirmation', '0244000999')
         ->checkoutAsShown()
         ->assertHasErrors('ticketTypeId');
 

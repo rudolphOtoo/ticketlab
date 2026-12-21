@@ -202,6 +202,7 @@ test('retrying checkout reuses the session reservation and pending order', funct
         ->set('customerName', 'Ama Mensah')
         ->set('customerEmail', 'ama@example.com')
         ->set('customerPhone', '0244000000')
+        ->set('customerPhoneConfirmation', '0244000000')
         ->checkoutAsShown()
         ->assertHasNoErrors()
         ->assertDispatched('open-paystack');
