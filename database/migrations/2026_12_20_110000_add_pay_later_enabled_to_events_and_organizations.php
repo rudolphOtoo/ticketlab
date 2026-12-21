@@ -20,30 +20,6 @@ return new class extends Migration {
             $table->boolean('pay_later_enabled')->default(false)->after('sms_paid_template');
         });
 
-        $eventIdsWithAwaitingPayment = DB::table('orders')
-            ->where('payment_status', 'awaiting_payment')
-            ->get(['metadata'])
-            ->map(static function ($row): mixed {
-                $metadata = is_string($row->metadata) ? json_decode($row->metadata, true) : $row->metadata;
-
-                return is_array($metadata) ? $metadata['event_id'] ?? null : null;
-            })
-            ->filter(static fn($id): bool => is_numeric($id))
-            ->map(static fn($id): int => (int) $id)
-            ->unique()
-            ->values()
-            ->all();
-
-        // Preserve existing behavior for events already using pay-later.
-        if ($eventIdsWithAwaitingPayment !== []) {
-            DB::table('events')->whereIn('id', $eventIdsWithAwaitingPayment)->update(['pay_later_enabled' => true]);
-        }
-
-        DB::table('events')
-            ->whereNotNull('sms_pay_later_template')
-            ->where('sms_pay_later_template', '!=', '')
-            ->update(['pay_later_enabled' => true]);
-
         // Existing events keep prior availability (pay-later was previously possible for any paid event).
         // New events created after this migration default to false (explicit safe opt-in).
         DB::table('events')->update(['pay_later_enabled' => true]);

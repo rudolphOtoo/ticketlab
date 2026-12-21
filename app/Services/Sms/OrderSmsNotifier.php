@@ -118,28 +118,34 @@ final readonly class OrderSmsNotifier
      */
     public static function render(string $template, array $values): string
     {
-        $replacements = [];
-
-        foreach ($values as $key => $value) {
-            $replacements['{{' . $key . '}}'] = $value;
-            $replacements['{{ ' . $key . ' }}'] = $value;
-        }
-
-        $message = strtr($template, $replacements);
-
         $lines = [];
-        foreach (preg_split('/\R/', $message) ?: [] as $line) {
-            $trimmed = trim($line);
-            if ($trimmed === '') {
+
+        foreach (preg_split('/\R/', $template) ?: [] as $line) {
+            $hadEmptyPlaceholder = false;
+            $rendered = preg_replace_callback(
+                '/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/',
+                static function (array $match) use ($values, &$hadEmptyPlaceholder): string {
+                    if (!array_key_exists($match[1], $values)) {
+                        return $match[0];
+                    }
+
+                    if ($values[$match[1]] === '') {
+                        $hadEmptyPlaceholder = true;
+                    }
+
+                    return $values[$match[1]];
+                },
+                $line,
+            ) ?? $line;
+
+            $trimmed = trim($rendered);
+
+            // Drop only lines that an empty placeholder left empty or as a bare label.
+            if ($hadEmptyPlaceholder && ($trimmed === '' || preg_match('/^[A-Za-z ]+:\s*$/', $trimmed) === 1)) {
                 continue;
             }
 
-            // Drop lines that became only labels/punctuation after an empty placeholder value.
-            if (preg_match('/^[A-Za-z ]+:\s*$/', $trimmed) === 1) {
-                continue;
-            }
-
-            $lines[] = rtrim($line);
+            $lines[] = rtrim($rendered);
         }
 
         return trim(implode("\n", $lines));

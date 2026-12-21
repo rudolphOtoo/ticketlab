@@ -46,6 +46,26 @@ test('pay-later default template renders required fields', function (): void {
     );
 });
 
+test('custom pay-later template keeps a literal Note line and drops only empty placeholder lines', function (): void {
+    $this->event->update([
+        'sms_pay_later_template' => "Hi {{event_title}}\nNote:\n\nPasses: {{passes}}\nPay {{currency}} {{fee}}",
+    ]);
+
+    $order = Order::factory()->create([
+        'organization_id' => $this->org->id,
+        'reference' => 'TL-REF-NOTE',
+        'verification_code' => 'NOTE1234',
+        'gross_amount' => 10,
+        'currency' => 'GHS',
+        'payment_status' => OrderStatus::AwaitingPayment,
+        'metadata' => ['event_id' => $this->event->id],
+    ]);
+
+    $message = OrderSmsNotifier::payLaterMessage($order, null, $this->event);
+
+    expect($message)->toBe("Hi Praise Summit\nNote:\n\nPay GHS 10.00");
+});
+
 test('pay-later uses per-event template override', function (): void {
     $this->event->update([
         'sms_pay_later_template' => 'Hi {{event_title}} {{reg_no}} pay {{currency}} {{fee}} by {{pay_deadline}} {{link}}',
