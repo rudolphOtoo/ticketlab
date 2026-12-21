@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Enums\OrderStatus;
+use App\Models\Event;
 use App\Models\Order;
 use App\Services\Sms\Contracts\SmsGatewayInterface;
 use App\Services\Sms\OrderSmsNotifier;
@@ -39,8 +40,9 @@ class SendPayLaterRegistrationSms implements ShouldQueue
             return;
         }
 
-        $eventTitle = (string) data_get($order->metadata, 'event_title', 'Event');
-        $message = OrderSmsNotifier::payLaterMessage($order, $eventTitle);
+        $event = $this->eventFor($order);
+        $eventTitle = $event !== null ? $event->title : (string) data_get($order->metadata, 'event_title', 'Event');
+        $message = OrderSmsNotifier::payLaterMessage($order, $eventTitle, $event);
 
         // Claim the send before calling the provider: a retry after a failed marker save must not send twice.
         $claimed = DB::transaction(static function () use ($order): bool {
@@ -79,5 +81,18 @@ class SendPayLaterRegistrationSms implements ShouldQueue
             'order_id' => $order->id,
             'order_reference' => $order->reference,
         ]);
+    }
+
+    private function eventFor(Order $order): ?Event
+    {
+        $eventId = data_get($order->metadata, 'event_id');
+        if (!is_numeric($eventId)) {
+            return null;
+        }
+
+        return Event::query()
+            ->whereKey((int) $eventId)
+            ->where('organization_id', $order->organization_id)
+            ->first();
     }
 }

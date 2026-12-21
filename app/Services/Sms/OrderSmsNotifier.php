@@ -5,13 +5,19 @@ declare(strict_types=1);
 namespace App\Services\Sms;
 
 use App\Enums\OrderStatus;
+use App\Models\Event;
 use App\Models\Order;
 use App\Services\Sms\Contracts\SmsGatewayInterface;
 use App\Support\PhoneNumber;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
 
 final readonly class OrderSmsNotifier
 {
+    public const string DEFAULT_PAY_LATER_TEMPLATE = "{{event_title}}\nReg No: {{reg_no}}\nStatus: UNPAID\nFee Due: {{currency}} {{fee}}\nPay by {{pay_deadline}}: {{link}}\nThank you.";
+
+    public const string DEFAULT_PAID_TEMPLATE = "{{event_title}}\nReg No: {{reg_no}}\nStatus: PAID\nAmount: {{currency}} {{fee}}\nPasses: {{passes}}\nView pass: {{link}}\nThank you.";
+
     public function __construct(
         private SmsOptOutService $optOuts,
     ) {}
@@ -29,7 +35,7 @@ final readonly class OrderSmsNotifier
         }
 
         $order->loadMissing('organization');
-        $usesPlatformSms = (bool) $order->organization->sms_uses_platform;
+        $usesPlatformSms = $order->organization->sms_uses_platform;
 
         if ($this->optOuts->isOptedOut($normalized, $order->organization_id, $usesPlatformSms)) {
             return false;
@@ -67,35 +73,100 @@ final readonly class OrderSmsNotifier
         return $sent;
     }
 
-    public static function payLaterMessage(Order $order, string $eventTitle): string
+    public static function payLaterMessage(Order $order, ?string $eventTitle = null, ?Event $event = null): string
     {
-        $code = $order->verification_code ?? $order->reference;
-        $amount = number_format((float) $order->gross_amount, 2);
-        $link = route('public.tickets.show', ['order' => $order->reference]);
+        $template = self::template($event?->sms_pay_later_template, self::DEFAULT_PAY_LATER_TEMPLATE);
 
-        return "TicketLab: {$eventTitle} reg {$code}. Pay GHS {$amount}. Pay here: {$link}";
+        return self::render($template, self::values($order, $eventTitle ?? self::eventTitle($order, $event)));
     }
 
-    public static function paidMessage(Order $order, int $passCount): string
+    public static function paidMessage(Order $order, int $passCount, ?Event $event = null): string
     {
-        $code = $order->verification_code ?? $order->reference;
-        $passes = $passCount . ' pass(es)';
-        $link = route('public.tickets.show', ['order' => $order->reference]);
-        $eventTitle = self::eventTitle($order);
+        $template = self::template($event?->sms_paid_template, self::DEFAULT_PAID_TEMPLATE);
 
-        return "Your {$eventTitle} pass {$code} (Ref {$order->reference}, {$passes}) is confirmed. View pass: {$link}";
+        return self::render($template, self::values($order, self::eventTitle($order, $event), $passCount));
     }
 
-    private static function eventTitle(Order $order): string
+    /**
+     * @return array<string, string>
+     */
+    public static function values(Order $order, string $eventTitle, ?int $passCount = null): array
     {
+        $code = $order->verification_code ?? $order->reference;
+        $currencyValue = $order->currency;
+        $currency = strtoupper($currencyValue !== '' ? $currencyValue : 'GHS');
+        $fee = number_format((float) $order->gross_amount, 2);
+        $link = route('public.tickets.show', ['order' => $order->reference]);
+        $deadlineDays = max(1, (int) config('payments.pay_later.stale_after_days', 30));
+        $createdAt = $order->created_at ?? now();
+        $payDeadline = (string) CarbonImmutable::parse($createdAt)->addDays($deadlineDays)->format('j M Y');
+
+        return [
+            'event_title' => trim($eventTitle) !== '' ? trim($eventTitle) : 'Event',
+            'reg_no' => $code,
+            'reference' => $order->reference,
+            'currency' => $currency,
+            'fee' => $fee,
+            'pay_deadline' => $payDeadline,
+            'link' => $link,
+            'passes' => $passCount !== null ? $passCount . ' pass(es)' : '',
+        ];
+    }
+
+    /**
+     * @param array<string, string> $values
+     */
+    public static function render(string $template, array $values): string
+    {
+        $replacements = [];
+
+        foreach ($values as $key => $value) {
+            $replacements['{{' . $key . '}}'] = $value;
+            $replacements['{{ ' . $key . ' }}'] = $value;
+        }
+
+        $message = strtr($template, $replacements);
+
+        $lines = [];
+        foreach (preg_split('/\R/', $message) ?: [] as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '') {
+                continue;
+            }
+
+            // Drop lines that became only labels/punctuation after an empty placeholder value.
+            if (preg_match('/^[A-Za-z ]+:\s*$/', $trimmed) === 1) {
+                continue;
+            }
+
+            $lines[] = rtrim($line);
+        }
+
+        return trim(implode("\n", $lines));
+    }
+
+    public static function template(?string $template, string $default): string
+    {
+        $value = is_string($template) ? trim($template) : '';
+
+        return $value !== '' ? $value : $default;
+    }
+
+    public static function eventTitle(Order $order, ?Event $event = null): string
+    {
+        $eventTitle = $event?->title;
+        if (is_string($eventTitle) && trim($eventTitle) !== '') {
+            return trim($eventTitle);
+        }
+
         $metaTitle = $order->metadata['event_title'] ?? null;
         if (is_string($metaTitle) && trim($metaTitle) !== '') {
             return trim($metaTitle);
         }
 
-        $eventTitle = $order->attendees->first()?->ticketType?->event?->title;
-        if (is_string($eventTitle) && trim($eventTitle) !== '') {
-            return trim($eventTitle);
+        $loadedEventTitle = $order->attendees->first()?->ticketType?->event?->title;
+        if (is_string($loadedEventTitle) && trim($loadedEventTitle) !== '') {
+            return trim($loadedEventTitle);
         }
 
         $reservationTitle = $order->reservation?->ticketType?->event?->title;
@@ -103,12 +174,13 @@ final readonly class OrderSmsNotifier
             return trim($reservationTitle);
         }
 
+        $order->loadMissing('organization');
         $orgName = $order->organization->name;
         if (trim($orgName) !== '') {
             return trim($orgName);
         }
 
-        return 'ticket';
+        return 'Event';
     }
 
     public static function canSendPayLater(Order $order): bool

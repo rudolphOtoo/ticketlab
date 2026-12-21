@@ -58,6 +58,9 @@ class Event extends Model
         'status',
         'is_public',
         'customization',
+        'sms_pay_later_template',
+        'sms_paid_template',
+        'pay_later_enabled',
     ];
 
     protected function casts(): array
@@ -67,6 +70,7 @@ class Event extends Model
             'end_at' => 'datetime',
             'is_public' => 'boolean',
             'customization' => 'array',
+            'pay_later_enabled' => 'boolean',
             'archived_at' => 'datetime',
             'cancelled_at' => 'datetime',
         ];
@@ -93,6 +97,13 @@ class Event extends Model
             $this->isArchived() => 'This event is archived, so sales are closed.',
             default => null,
         };
+    }
+
+    public function allowsPayLater(): bool
+    {
+        $this->loadMissing('organization');
+
+        return (bool) $this->pay_later_enabled && (bool) $this->organization->pay_later_enabled;
     }
 
     /**

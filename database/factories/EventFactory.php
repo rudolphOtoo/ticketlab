@@ -30,6 +30,7 @@ class EventFactory extends Factory
             'start_at' => now()->addDays(7),
             'end_at' => now()->addDays(8),
             'status' => 'published',
+            'pay_later_enabled' => false,
         ];
     }
 }
