@@ -36,15 +36,9 @@
                     </svg>
                 </button>
 
-                @auth
-                    <a href="{{ route('dashboard') }}" class="text-xs font-semibold px-3 py-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] transition press-scale">
-                        Dashboard
-                    </a>
-                @else
-                    <a href="{{ route('login') }}" class="text-xs font-semibold px-3 py-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] transition press-scale">
-                        Sign In
-                    </a>
-                @endauth
+                <a href="{{ url('/login') }}" class="text-xs font-semibold px-3 py-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] transition press-scale">
+                    Sign In
+                </a>
             </div>
         </header>
 
@@ -71,21 +65,12 @@
                     ← Go Back
                 </a>
 
-                @auth
-                    <a
-                        href="{{ route('dashboard') }}"
-                        class="w-full sm:w-auto px-5 py-2.5 rounded-field bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-sm font-semibold hover:opacity-90 transition shadow-xs press-scale text-center cursor-pointer"
-                    >
-                        Operations Hub
-                    </a>
-                @else
-                    <a
-                        href="{{ url('/') }}"
-                        class="w-full sm:w-auto px-5 py-2.5 rounded-field bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-sm font-semibold hover:opacity-90 transition shadow-xs press-scale text-center cursor-pointer"
-                    >
-                        TicketLab Home
-                    </a>
-                @endauth
+                <a
+                    href="{{ url('/') }}"
+                    class="w-full sm:w-auto px-5 py-2.5 rounded-field bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-sm font-semibold hover:opacity-90 transition shadow-xs press-scale text-center cursor-pointer"
+                >
+                    TicketLab Home
+                </a>
             </div>
         </main>
 

@@ -93,4 +93,6 @@ if (($_SERVER['VERCEL'] ?? $_ENV['VERCEL'] ?? null) !== null) {
     $_SERVER['APP_SERVICES_CACHE'] = '/tmp/storage/bootstrap/cache/services.php';
 }
 
+\Illuminate\Foundation\Http\Middleware\PreventRequestsDuringMaintenance::except(['/maintenance']);
+
 return $app;

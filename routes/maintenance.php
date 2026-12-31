@@ -23,6 +23,11 @@ Route::match(['GET', 'POST'], 'api/run-scheduler', RunSchedulerController::class
 
 // Header only: a URL that runs migrations must never be something that can end up in a log. To be replaced by a
 // GitHub Actions migrate step with approval (docs/runbooks/production-deploy.md).
+// Themed maintenance page (no session/DB) shown while the app is in maintenance mode.
+Route::get('maintenance', static function () {
+    return response(view('errors.503'), 503);
+});
+
 Route::get('api/run-migrate', static function () {
     Artisan::call('migrate', ['--force' => true]);
 
