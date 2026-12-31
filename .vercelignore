@@ -13,3 +13,6 @@ hot
 !public/build/**
 !public/images/**
 
+
+!storage/framework/down
+!storage/framework/maintenance.php
