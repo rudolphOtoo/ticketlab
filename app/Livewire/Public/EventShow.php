@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Livewire\Public;
 
+use App\Enums\DonationStatus;
 use App\Jobs\SendPayLaterRegistrationSms;
 use App\Models\Event;
 use App\Models\EventFormField;
@@ -13,6 +14,7 @@ use App\Models\Reservation;
 use App\Models\Subdivision;
 use App\Models\TicketType;
 use App\Services\Offers\OfferService;
+use App\Services\Payment\DonationCheckout;
 use App\Services\Payment\OrderFulfillmentService;
 use App\Services\Payment\PaystackCheckout;
 use App\Services\Payment\PaystackCheckoutException;
@@ -103,6 +105,22 @@ class EventShow extends Component
     public ?int $activeFaqId = null;
 
     public ?int $viewingSpeakerId = null;
+
+    public ?int $donationAmountPesewas = null;
+
+    public string $donorName = '';
+
+    public string $donorEmail = '';
+
+    public string $donorPhone = '';
+
+    public string $donorNote = '';
+
+    public bool $donationAnonymous = false;
+
+    public ?string $donationReference = null;
+
+    public ?string $donationFlashMessage = null;
 
     public function viewSpeaker(int $speakerId): void
     {
@@ -349,6 +367,107 @@ class EventShow extends Component
         $this->flashMessage = 'Payment cancelled. Your seats remain reserved for 15 minutes.';
     }
 
+    public function initializeDonation(DonationCheckout $donations): void
+    {
+        $event = $this->event();
+        $event->loadMissing('organization');
+
+        if (
+            !$event->donations_enabled
+            || $event->isCancelled()
+            || $event->isArchived()
+            || !$event->organization->isActive()
+        ) {
+            throw ValidationException::withMessages([
+                'donationAmountPesewas' => 'Donations are not open for this event.',
+            ]);
+        }
+
+        $validated = $this->validate([
+            'donationAmountPesewas' => [
+                'required',
+                'integer',
+                'min:' . $event->minimumDonationPesewas(),
+                'max:100000000',
+            ],
+            'donorName' => ['nullable', 'string', 'max:100'],
+            'donorEmail' => ['required', 'email', 'max:150'],
+            'donorPhone' => ['required', 'string', 'max:30'],
+            'donorNote' => ['nullable', 'string', 'max:300'],
+            'donationAnonymous' => ['boolean'],
+        ]);
+
+        $phone = PhoneNumber::normalize($validated['donorPhone']);
+        if ($phone === null || !PhoneNumber::isValidGhanaMobile($phone)) {
+            throw ValidationException::withMessages([
+                'donorPhone' => 'Enter a valid Ghanaian mobile number for your appreciation message.',
+            ]);
+        }
+
+        if ($this->checkoutThrottled()) {
+            $this->addError('donationAmountPesewas', 'Too many attempts. Please wait a few minutes and try again.');
+
+            return;
+        }
+
+        try {
+            $session = $donations->begin($event, [
+                'amount_pesewas' => (int) $validated['donationAmountPesewas'],
+                'donor_name' => is_string($validated['donorName'] ?? null) ? $validated['donorName'] : null,
+                'donor_email' => (string) $validated['donorEmail'],
+                'donor_phone' => $phone,
+                'note' => is_string($validated['donorNote'] ?? null) ? $validated['donorNote'] : null,
+                'is_anonymous' => (bool) ($validated['donationAnonymous'] ?? false),
+            ]);
+        } catch (PaystackCheckoutException $exception) {
+            $this->addError('donationAmountPesewas', $exception->getMessage());
+
+            return;
+        } catch (Throwable $exception) {
+            Log::error('Donation checkout could not start.', [
+                'organization_id' => $this->organizationId,
+                'event_id' => $this->eventId,
+                'error' => $exception->getMessage(),
+                'exception' => $exception::class,
+            ]);
+            $this->addError('donationAmountPesewas', 'We could not start this donation. Please try again shortly.');
+
+            return;
+        }
+
+        $this->donationReference = $session['donation_reference'];
+        $this->dispatch(
+            'open-donation-paystack',
+            accessCode: $session['access_code'],
+            reference: $session['reference'],
+        );
+    }
+
+    #[On('donation-payment-completed')]
+    public function donationPaymentCompleted(string $reference): void
+    {
+        $donation = null;
+
+        try {
+            $donation = app(DonationCheckout::class)->settle($reference);
+        } catch (Throwable $exception) {
+            Log::warning('Paystack donation browser callback verification deferred to webhook', [
+                'paystack_reference' => $reference,
+                'error' => $exception->getMessage(),
+            ]);
+        }
+
+        $this->donationFlashMessage = $donation?->status === DonationStatus::Paid
+            ? 'Thank you for supporting this event. Your appreciation message is on its way.'
+            : 'We could not confirm that donation yet. If your payment went through, we will confirm it shortly.';
+    }
+
+    #[On('donation-payment-cancelled')]
+    public function donationPaymentCancelled(): void
+    {
+        $this->donationFlashMessage = 'Donation cancelled. You can try again any time.';
+    }
+
     public function applyOffer(): void
     {
         $event = $this->event();
@@ -501,6 +620,12 @@ class EventShow extends Component
             'customization' => $customization,
             'viewingSpeaker' => $viewingSpeaker,
             'hasOffers' => $this->hasActiveOffers($event, $organization),
+            'donationConfig' => [
+                'enabled' => $event->donations_enabled,
+                'minPesewas' => $event->minimumDonationPesewas(),
+                'suggestedPesewas' => $event->suggestedDonationAmountsPesewas(),
+                'goalPesewas' => $event->donation_goal_amount,
+            ],
         ])->title($event->title);
     }
 

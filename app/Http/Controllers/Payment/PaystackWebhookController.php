@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Payment;
 
 use App\Http\Controllers\Controller;
 use App\Models\Organization;
+use App\Services\Payment\DonationCheckout;
 use App\Services\Payment\OrderFulfillmentException;
 use App\Services\Payment\PaystackGateway;
 use Illuminate\Http\JsonResponse;
@@ -63,8 +64,17 @@ class PaystackWebhookController extends Controller
             ], 422);
         }
 
+        /** @var array<string, mixed> $data */
+        if (DonationCheckout::isDonationPayload($data)) {
+            $donation = app(DonationCheckout::class)->handleChargeSuccess($data, $organization);
+
+            return response()->json([
+                'status' => $donation === null ? 'ignored' : 'donation',
+                'donation' => $donation?->reference,
+            ]);
+        }
+
         try {
-            /** @var array<string, mixed> $data */
             $order = $paystack->handleChargeSuccess($data, $organization);
         } catch (OrderFulfillmentException) {
             return response()->json([

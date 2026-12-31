@@ -8,6 +8,7 @@ use App\Livewire\Admin\BespokeStudio;
 use App\Livewire\Admin\BroadcastHub;
 use App\Livewire\Admin\DailySessionLedger;
 use App\Livewire\Admin\DataExportCentral;
+use App\Livewire\Admin\DonationManager;
 use App\Livewire\Admin\EventCustomizer;
 use App\Livewire\Admin\EventManager;
 use App\Livewire\Admin\EventRefunds;
@@ -117,4 +118,7 @@ Route::middleware(['auth', 'subdivision.access'])
 
         // Zone payout accounts (Paystack subaccounts) & per-zone settlement ledger
         Route::get('payouts', ZonePayouts::class)->name('payouts');
+
+        // Standalone event donations ledger (organisation-wide only)
+        Route::get('donations', DonationManager::class)->name('donations');
     });
