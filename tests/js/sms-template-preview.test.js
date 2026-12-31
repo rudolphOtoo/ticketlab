@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+    DEFAULT_DONATION_TEMPLATE,
     DEFAULT_PAID_TEMPLATE,
     DEFAULT_PAY_LATER_TEMPLATE,
+    DONATION_ALLOWED,
     PAID_ALLOWED,
     PAY_LATER_ALLOWED,
     findUnknownTokens,
@@ -94,5 +96,39 @@ describe('sms template preview', () => {
         });
         expect(preview.text).toContain('Status: PAID');
         expect(preview.text).toContain('Passes: 2 pass(es)');
+    });
+
+    it('renders donation default and detects disallowed tokens', () => {
+        const preview = resolvePreview({
+            template: '',
+            defaultTemplate: DEFAULT_DONATION_TEMPLATE,
+            values: {
+                event_title: 'Praise Summit',
+                donor_name: 'Ama Mensah',
+                amount: '50.00',
+                currency: 'GHS',
+                reference: 'DON-SAMPLE-001',
+            },
+            allowedKeys: DONATION_ALLOWED,
+        });
+        expect(preview.usingDefault).toBe(true);
+        expect(preview.text).toBe('Thank you Ama Mensah for your GHS 50.00 donation to Praise Summit. Ref: DON-SAMPLE-001.');
+        expect(preview.sms.segments).toBe(1);
+
+        const longTitle = resolvePreview({
+            template: '',
+            defaultTemplate: DEFAULT_DONATION_TEMPLATE,
+            values: {
+                event_title: "CONNEXIONAL PRAYER CONFERENCE' 27",
+                donor_name: 'Ama Mensah',
+                amount: '50.00',
+                currency: 'GHS',
+                reference: 'DON-SAMPLE-001',
+            },
+            allowedKeys: DONATION_ALLOWED,
+        });
+        expect(longTitle.text).toBe("Thank you Ama Mensah for your GHS 50.00 donation to CONNEXIONAL PRAYER CONFERENCE' 27. Ref: DON-SAMPLE-001.");
+        expect(longTitle.sms.segments).toBe(1);
+        expect(findUnknownTokens('{{donor_name}} {{reg_no}} {{passes}}', DONATION_ALLOWED)).toEqual(['reg_no', 'passes']);
     });
 });

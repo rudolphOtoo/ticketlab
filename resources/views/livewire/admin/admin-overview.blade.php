@@ -4,7 +4,7 @@
 @endphp
 @php
     $turnout = $stats['sold'] > 0 ? (int) round(($stats['checked_in'] / $stats['sold']) * 100) : 0;
-    $orgWideLinks = ['admin.events', 'admin.tickets', 'admin.studio'];
+    $orgWideLinks = ['admin.events', 'admin.tickets', 'admin.studio', 'admin.donations'];
     $quickLinks = [
         ['route' => 'admin.events', 'title' => 'Events', 'body' => 'Create events, upload banners, and set ticket visibility.'],
         ['route' => 'admin.tickets', 'title' => 'Tickets & Pricing', 'body' => 'Set up ticket tiers, capacities, and prices.'],
@@ -14,6 +14,7 @@
         ['route' => 'admin.broadcasts', 'title' => 'Broadcasts', 'body' => 'Send email announcements to ticket holders.'],
         ['route' => 'admin.sessions', 'title' => 'Financial Ledger', 'body' => 'Review cash and mobile money collections.'],
         ['route' => 'admin.studio', 'title' => 'Event Page Settings', 'body' => 'Update event branding, speakers, and schedule.'],
+        ['route' => 'admin.donations', 'title' => 'Donations', 'body' => 'Review confirmed donations and appreciation SMS delivery.'],
     ];
     if ($user?->subdivision_id !== null) {
         $quickLinks = array_values(array_filter($quickLinks, static fn(array $link): bool => !in_array($link['route'], $orgWideLinks, true)));

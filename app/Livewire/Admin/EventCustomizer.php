@@ -76,6 +76,18 @@ class EventCustomizer extends Component
 
     public string $sms_paid_template = '';
 
+    public bool $donations_enabled = false;
+
+    public ?string $donation_paystack_subaccount_code = null;
+
+    public string $donation_sms_template = '';
+
+    public ?string $donation_min_amount_ghs = null;
+
+    public string $donation_suggested_amounts_ghs = '20, 50, 100, 200';
+
+    public ?string $donation_goal_amount_ghs = null;
+
     public function mount(?int $eventId = null): void
     {
         $user = auth()->user();
@@ -126,6 +138,19 @@ class EventCustomizer extends Component
         $this->pay_later_enabled = (bool) $event->pay_later_enabled;
         $this->sms_pay_later_template = (string) ($event->sms_pay_later_template ?? '');
         $this->sms_paid_template = (string) ($event->sms_paid_template ?? '');
+        $this->donations_enabled = $event->donations_enabled;
+        $this->donation_paystack_subaccount_code = $event->donation_paystack_subaccount_code;
+        $this->donation_sms_template = $event->donation_sms_template ?? '';
+        $this->donation_min_amount_ghs = $event->donation_min_amount !== null
+            ? number_format($event->donation_min_amount / 100, 2, '.', '')
+            : null;
+        $this->donation_goal_amount_ghs = $event->donation_goal_amount !== null
+            ? number_format($event->donation_goal_amount / 100, 2, '.', '')
+            : null;
+        $suggested = is_array($event->donation_suggested_amounts) ? $event->donation_suggested_amounts : [];
+        $this->donation_suggested_amounts_ghs = $suggested !== []
+            ? implode(', ', array_map(static fn(mixed $value): string => (string) $value, $suggested))
+            : '20, 50, 100, 200';
     }
 
     public function saveBrandAndHero(): void
@@ -217,6 +242,67 @@ class EventCustomizer extends Component
         $this->flashMessage = 'SMS templates saved successfully.';
     }
 
+    public function saveDonations(): void
+    {
+        $this->validate([
+            'donations_enabled' => ['boolean'],
+            'donation_paystack_subaccount_code' => ['nullable', 'string', 'max:64', 'regex:/^ACCT_[a-z0-9]+$/'],
+            'donation_sms_template' => ['nullable', 'string', 'max:1000'],
+            'donation_min_amount_ghs' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
+            'donation_suggested_amounts_ghs' => [
+                'nullable',
+                'string',
+                'max:200',
+                'regex:/^\s*\d+(?:\.\d{1,2})?(?:\s*,\s*\d+(?:\.\d{1,2})?)*\s*$/',
+            ],
+            'donation_goal_amount_ghs' => ['nullable', 'numeric', 'min:0', 'max:10000000'],
+        ]);
+
+        $event = $this->getCurrentEvent();
+
+        if ($event === null) {
+            throw ValidationException::withMessages([
+                'donations_enabled' => 'An active event must exist before saving donation settings.',
+            ]);
+        }
+
+        $subaccount = trim($this->donation_paystack_subaccount_code ?? '');
+        $min = filled(trim($this->donation_min_amount_ghs ?? ''))
+            ? (int) round((float) $this->donation_min_amount_ghs * 100)
+            : null;
+        $goal = filled(trim($this->donation_goal_amount_ghs ?? ''))
+            ? (int) round((float) $this->donation_goal_amount_ghs * 100)
+            : null;
+        $presets = [];
+        $presetInput = trim($this->donation_suggested_amounts_ghs);
+
+        if ($presetInput !== '') {
+            foreach (explode(',', $presetInput) as $piece) {
+                $value = (float) trim($piece);
+                if ($value > 0) {
+                    $presets[] = $value;
+                }
+            }
+        }
+
+        $event->update([
+            'donations_enabled' => $this->donations_enabled,
+            'donation_paystack_subaccount_code' => $subaccount !== '' ? $subaccount : null,
+            'donation_sms_template' => filled(trim($this->donation_sms_template))
+                ? trim($this->donation_sms_template)
+                : null,
+            'donation_min_amount' => $min,
+            'donation_suggested_amounts' => $presets,
+            'donation_goal_amount' => $goal,
+        ]);
+
+        $fresh = $event->fresh();
+        if ($fresh !== null) {
+            $this->loadEventData($fresh);
+        }
+        $this->flashMessage = 'Donation settings saved successfully.';
+    }
+
     protected function getCurrentEvent(): ?Event
     {
         if ($this->organizationId === null || $this->selectedEventId === null) {
@@ -254,6 +340,27 @@ class EventCustomizer extends Component
             $faqs = $currentEvent->faqs()->get();
         }
 
+        $sampleSenderId = trim(
+            $currentEvent?->organization->sms_sender_id ?? (string) config('sms.arkesel.sender_id', 'GHAMSU'),
+        );
+        $donationSmsPreviewConfig = [
+            'donation' => $this->donation_sms_template,
+            'values' => [
+                'event_title' => $currentEvent?->title ?: 'Event',
+                'donor_name' => 'Ama Mensah',
+                'amount' => '50.00',
+                'currency' => 'GHS',
+                'reference' => 'DON-SAMPLE-001',
+            ],
+            'defaults' => [
+                'donation' => \App\Services\Sms\DonationSmsNotifier::DEFAULT_TEMPLATE,
+            ],
+            'allowed' => [
+                'donation' => ['event_title', 'donor_name', 'amount', 'currency', 'reference'],
+            ],
+            'senderId' => $sampleSenderId !== '' ? $sampleSenderId : 'GHAMSU',
+        ];
+
         return view('livewire.admin.event-customizer', [
             'events' => $events,
             'currentEvent' => $currentEvent,
@@ -263,6 +370,7 @@ class EventCustomizer extends Component
             'formSections' => $formSections,
             'ticketTypes' => $ticketTypes,
             'faqs' => $faqs,
+            'donationSmsPreviewConfig' => $donationSmsPreviewConfig,
             'isDedicatedMode' => \App\Models\PlatformSetting::isDedicatedMode(),
         ]);
     }

@@ -30,6 +30,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonImmutable|null $archived_at
  * @property CarbonImmutable|null $cancelled_at
  * @property string|null $cancellation_message
+ * @property bool $donations_enabled
+ * @property string|null $donation_paystack_subaccount_code
+ * @property string|null $donation_sms_template
+ * @property int|null $donation_min_amount
+ * @property array<int, mixed>|null $donation_suggested_amounts
+ * @property int|null $donation_goal_amount
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read Organization $organization
@@ -61,6 +67,12 @@ class Event extends Model
         'sms_pay_later_template',
         'sms_paid_template',
         'pay_later_enabled',
+        'donations_enabled',
+        'donation_paystack_subaccount_code',
+        'donation_sms_template',
+        'donation_min_amount',
+        'donation_suggested_amounts',
+        'donation_goal_amount',
     ];
 
     protected function casts(): array
@@ -71,6 +83,10 @@ class Event extends Model
             'is_public' => 'boolean',
             'customization' => 'array',
             'pay_later_enabled' => 'boolean',
+            'donations_enabled' => 'boolean',
+            'donation_min_amount' => 'integer',
+            'donation_suggested_amounts' => 'array',
+            'donation_goal_amount' => 'integer',
             'archived_at' => 'datetime',
             'cancelled_at' => 'datetime',
         ];
@@ -104,6 +120,36 @@ class Event extends Model
         $this->loadMissing('organization');
 
         return (bool) $this->pay_later_enabled && (bool) $this->organization->pay_later_enabled;
+    }
+
+    public function minimumDonationPesewas(): int
+    {
+        return $this->donation_min_amount !== null ? max(1, $this->donation_min_amount) : 100;
+    }
+
+    /**
+     * Suggested chip amounts in pesewas, converted from the admin's GHS presets.
+     *
+     * @return list<int>
+     */
+    public function suggestedDonationAmountsPesewas(): array
+    {
+        $amounts = is_array($this->donation_suggested_amounts) && $this->donation_suggested_amounts !== []
+            ? $this->donation_suggested_amounts
+            : [20, 50, 100, 200];
+
+        return array_values(array_map(static fn(mixed $amount): int => max(
+            1,
+            (int) round((float) $amount * 100),
+        ), $amounts));
+    }
+
+    /**
+     * @return HasMany<Donation, $this>
+     */
+    public function donations(): HasMany
+    {
+        return $this->hasMany(Donation::class);
     }
 
     /**

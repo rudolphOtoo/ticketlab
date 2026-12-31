@@ -3,9 +3,11 @@ const GSM7_EXTENDED = "^{}\\[~]|€";
 
 export const DEFAULT_PAY_LATER_TEMPLATE = "{{event_title}}\nReg No: {{reg_no}}\nStatus: UNPAID\nFee Due: {{currency}} {{fee}}\nPay by {{pay_deadline}}: {{link}}\nThank you.";
 export const DEFAULT_PAID_TEMPLATE = "{{event_title}}\nReg No: {{reg_no}}\nStatus: PAID\nAmount: {{currency}} {{fee}}\nPasses: {{passes}}\nView pass: {{link}}\nThank you.";
+export const DEFAULT_DONATION_TEMPLATE = 'Thank you {{donor_name}} for your {{currency}} {{amount}} donation to {{event_title}}. Ref: {{reference}}.';
 
 export const PAY_LATER_ALLOWED = ['event_title', 'reg_no', 'reference', 'currency', 'fee', 'pay_deadline', 'link'];
 export const PAID_ALLOWED = ['event_title', 'reg_no', 'reference', 'currency', 'fee', 'link', 'passes'];
+export const DONATION_ALLOWED = ['event_title', 'donor_name', 'amount', 'currency', 'reference'];
 
 const chars = (value) => Array.from(value ?? '');
 
@@ -122,9 +124,18 @@ export default function smsTemplatePreview(config) {
     return {
         payLater: config.payLater ?? '',
         paid: config.paid ?? '',
+        donation: config.donation ?? '',
         values: config.values ?? {},
-        defaults: config.defaults ?? { payLater: DEFAULT_PAY_LATER_TEMPLATE, paid: DEFAULT_PAID_TEMPLATE },
-        allowed: config.allowed ?? { payLater: PAY_LATER_ALLOWED, paid: PAID_ALLOWED },
+        defaults: config.defaults ?? {
+            payLater: DEFAULT_PAY_LATER_TEMPLATE,
+            paid: DEFAULT_PAID_TEMPLATE,
+            donation: DEFAULT_DONATION_TEMPLATE,
+        },
+        allowed: config.allowed ?? {
+            payLater: PAY_LATER_ALLOWED,
+            paid: PAID_ALLOWED,
+            donation: DONATION_ALLOWED,
+        },
         senderId: config.senderId ?? 'GHAMSU',
 
         sync(refName) {
@@ -132,6 +143,7 @@ export default function smsTemplatePreview(config) {
             if (!el) return;
             if (refName === 'payLaterTemplate') this.payLater = el.value;
             if (refName === 'paidTemplate') this.paid = el.value;
+            if (refName === 'donationTemplate') this.donation = el.value;
         },
 
         insert(token, refName) {
@@ -150,7 +162,7 @@ export default function smsTemplatePreview(config) {
 
         reset(model) {
             this[model] = '';
-            const refName = model === 'paid' ? 'paidTemplate' : 'payLaterTemplate';
+            const refName = model === 'donation' ? 'donationTemplate' : model === 'paid' ? 'paidTemplate' : 'payLaterTemplate';
             const el = this.$refs[refName];
             if (el) {
                 el.value = '';
