@@ -2,7 +2,7 @@
     "version": 2,
     "framework": null,
     "installCommand": "npm ci",
-    "buildCommand": "rm -f bootstrap/cache/*.php && npm run build && rm -f public/hot && mkdir -p dist",
+    "buildCommand": "rm -f bootstrap/cache/*.php && npm run build && rm -f public/hot && mkdir -p dist && if [ -f storage/framework/down ]; then env -u VERCEL APP_URL=$APP_URL php artisan down --render=errors.503 --retry=3600; fi",
     "outputDirectory": "public",
     "functions": {
         "api/index.php": {
