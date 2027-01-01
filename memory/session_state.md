@@ -1,33 +1,30 @@
 # Conscience OS Session State Anchor
-# Session Save: PR #46 merge redeploy, maintenance mode, themed maintenance page
+# Session Save: maintenance off, PR #47 donations deployed, dev/main level
 
-> **Saved At**: 2026-12-31
-> **Active Branch**: `main` (`ff54658`, equal to `origin/main`)
+> **Saved At**: 2027-01-01
+> **Active Branch**: `dev` (`d48720f`, equal to `origin/dev`, `main`, `origin/main`)
 > **Database Engine**: Neon PostgreSQL (production)
 > **Live Production**: `https://cpc.ghamsu.org` (HTTP 200)
-> **Deployed Build**: `ticketlab-bcddxqe0g-jackysmith040s-projects.vercel.app`, aliased to `cpc.ghamsu.org`
-> **Task state**: Clean work tree. Maintenance mode is OFF (turned off 2027-01-01 after Neon reset). All migrations ran.
+> **Deployed Build**: `ticketlab-g6l8nvx1d-jackysmith040s-projects.vercel.app`, aliased to `cpc.ghamsu.org`
+> **Task state**: Clean work tree. Maintenance mode is OFF. All migrations ran.
 
 ---
 
 ## What changed this session
 
-1. **Redeployed after PR #46 merge.** `dev` was one commit behind `main` (`Merge dev into main for PR #46 deploy`). Checked out `main`, ran `vercel deploy --prod`. New deployment live, `/up` 200. Two new migrations shipped in the merge need running against Neon: `2026_12_20_100000_add_sms_templates_to_events_table`, `2026_12_20_110000_add_pay_later_enabled_to_events_and_organizations`.
-2. **Enabled maintenance mode.** Neon compute allowance used (100 CU-hrs). Committed `storage/framework/down` and `storage/framework/maintenance.php` (forced, tracked despite gitignore) to trigger Laravel maintenance mode on Vercel via the early-exit stub in `public/index.php`. First version used a prerendered template with localhost URLs and stale asset hashes -> ugly page and localhost links. Fixed.
-3. **Fixed themed maintenance page.** Replaced the prerendered-template approach with a redirect: `public/index.php` now redirects to `/maintenance` when `storage/framework/down` exists (except `/up` and `/maintenance`). Added `/maintenance` route in `routes/maintenance.php` rendering `errors.503` with 503 status, no session/DB. Removed `@auth` DB dependency from `errors/layout.blade.php` (static Sign In link). Added `PreventRequestsDuringMaintenance::except(['/maintenance'])` in `bootstrap/app.php`. CSS and JS now load from the production build; all links point to `https://cpc.ghamsu.org`. Verified in browser: themed page, 200 assets, production links, `/up` 200.
-4. **Reverted buildCommand** to original (no artisan step during build, since `php` is not on the build PATH and asset hashes are resolved at runtime via `/maintenance`).
+1. **Maintenance mode turned off.** After the Neon reset (2027-01-01 00:00 UTC), ran `php artisan up` (removed `storage/framework/down` and `storage/framework/maintenance.php`), committed `ff54658`, pushed `main`, redeployed. Live `/` 200, `/up` 200, `/login` 200, `/events` 200.
+2. **Verified Neon URL matches Vercel.** `.env.production` `DATABASE_URL` equals the user-provided URL (`ep-still-brook-bjaco464-pooler...eu-west-2`, db `neondb`). `DATABASE_URL_UNPOOLED` is the direct host. Vercel production vars are Secret, cannot be read, but live site works against that DB. `NEON_ENDPOINT_ID` in `.env.production` is still the `[SENSITIVE]` placeholder; clear it for local prod commands.
+3. **Merged `origin/dev` into `main` and deployed.** `origin/dev` was 4 ahead: PR #47 (event donations), Composer/npm security bumps, 2 migrations (`2026_12_31_100000_add_event_donations_configuration`, `2026_12_31_100001_create_donations_table`). Ran both on production Neon (DONE). Merge `d48720f`, pushed `main`, deployed `ticketlab-g6l8nvx1d`. Live checks 200.
+4. **Synced `dev` back to `main`.** Fast-forwarded `dev` to `d48720f` and pushed `origin/dev`. `dev`, `main`, and both remotes are all at `d48720f`.
 
-## How to turn maintenance off (after Neon resets)
+## How to turn maintenance on/off
 
-```bash
-php artisan up
-vercel deploy --prod
-```
-
-`php artisan up` deletes `storage/framework/down` and `storage/framework/maintenance.php`; the redirect stops and the site serves normally.
+- On: commit `storage/framework/down` (force-add; gitignored) or run `php artisan down`. `public/index.php` redirects all routes except `/up` and `/maintenance` to the themed `/maintenance` route.
+- Off: `php artisan up`, commit the removal, deploy `main` with `vercel deploy --prod --yes`.
+- Tailwind/Vite assets are resolved at runtime by the `/maintenance` route, so hashes stay current.
 
 ## Still open
 
-- Run the two new migrations against Neon (commands provided earlier).
-- Rotate Neon DB password / SCHEDULER_TOKEN (older follow-up).
+- Rotate Neon DB password (it was shared in chat) and `SCHEDULER_TOKEN`.
 - Review or delete kept unmerged local feature branches.
+- Stash `stash@{0}: On dev: wip session_state` still exists.
