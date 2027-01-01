@@ -132,6 +132,19 @@
                 <svg class="size-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                 <span>FAQs ({{ $faqs->count() }})</span>
             </button>
+
+            <button
+                type="button"
+                wire:click="$set('activeTab', 'donations')"
+                @class([
+                    'px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer press-scale shrink-0 flex items-center gap-1.5',
+                    'bg-[var(--text-primary)] text-[var(--bg-canvas)] shadow-xs' => $activeTab === 'donations',
+                    'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]' => $activeTab !== 'donations',
+                ])
+            >
+                <svg class="size-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                <span>Donations</span>
+            </button>
         </div>
 
         <!-- Tab 1: Brand & Palette -->
@@ -600,6 +613,154 @@
                     </div>
                 </form>
             </div>
+        @endif
+
+        <!-- Tab 6: Event Donations -->
+        @if ($activeTab === 'donations')
+            <form wire:submit="saveDonations" class="space-y-6">
+                <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6 shadow-xs space-y-5">
+                    <div class="flex items-start justify-between gap-4">
+                        <div>
+                            <h3 class="text-sm font-bold text-[var(--text-primary)]">Event Donations</h3>
+                            <p class="mt-0.5 text-xs text-[var(--text-secondary)]">Let visitors support this event financially through Paystack. Donations are kept in a standalone ledger, separate from ticket orders, seats and QR passes.</p>
+                        </div>
+                        <label class="flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)]">
+                            <input type="checkbox" wire:model="donations_enabled" data-donations-enabled class="size-4 accent-[var(--color-primary)]" />
+                            Enable Donations
+                        </label>
+                    </div>
+                    @error('donations_enabled') <p class="text-xs text-rose-600">{{ $message }}</p> @enderror
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div class="sm:col-span-2">
+                            <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Neutral Paystack Subaccount / Payout Account</label>
+                            <input
+                                type="text"
+                                wire:model="donation_paystack_subaccount_code"
+                                placeholder="ACCT_xxxxxxxxxxxx"
+                                data-donation-subaccount
+                                class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2 font-mono text-xs text-[var(--text-primary)] shadow-xs focus:border-[var(--color-primary)] focus:outline-hidden"
+                            />
+                            <p class="mt-1 text-[11px] text-[var(--text-tertiary)]">All donations for this event route to this neutral account regardless of event zones. Leave blank to settle into the organiser's main Paystack account (its own account if configured, otherwise the platform account). Zone and subdivision subaccounts are never used for donations.</p>
+                            @error('donation_paystack_subaccount_code') <p class="mt-1 text-xs text-rose-600">{{ $message }}</p> @enderror
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Minimum Donation (GHS)</label>
+                            <input
+                                type="number"
+                                inputmode="decimal"
+                                step="0.01"
+                                min="0"
+                                wire:model="donation_min_amount_ghs"
+                                placeholder="1.00"
+                                data-donation-min-amount
+                                class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs text-[var(--text-primary)] shadow-xs focus:border-[var(--color-primary)] focus:outline-hidden"
+                            />
+                            @error('donation_min_amount_ghs') <p class="mt-1 text-xs text-rose-600">{{ $message }}</p> @enderror
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Donation Goal (GHS, optional)</label>
+                            <input
+                                type="number"
+                                inputmode="decimal"
+                                step="0.01"
+                                min="0"
+                                wire:model="donation_goal_amount_ghs"
+                                placeholder="1000.00"
+                                data-donation-goal-amount
+                                class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs text-[var(--text-primary)] shadow-xs focus:border-[var(--color-primary)] focus:outline-hidden"
+                            />
+                            @error('donation_goal_amount_ghs') <p class="mt-1 text-xs text-rose-600">{{ $message }}</p> @enderror
+                        </div>
+
+                        <div class="sm:col-span-2">
+                            <label class="block text-xs font-semibold text-[var(--text-secondary)] mb-1">Suggested Amounts (GHS, comma separated)</label>
+                            <input
+                                type="text"
+                                wire:model="donation_suggested_amounts_ghs"
+                                placeholder="20, 50, 100, 200"
+                                data-donation-suggested-amounts
+                                class="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs text-[var(--text-primary)] shadow-xs focus:border-[var(--color-primary)] focus:outline-hidden"
+                            />
+                            @error('donation_suggested_amounts_ghs') <p class="mt-1 text-xs text-rose-600">{{ $message }}</p> @enderror
+                        </div>
+                    </div>
+                </div>
+
+                <div
+                    x-data="smsTemplatePreview(@js($donationSmsPreviewConfig))"
+                    class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6 shadow-xs space-y-4"
+                    data-donation-sms-studio
+                >
+                    <div>
+                        <h3 class="text-sm font-bold text-[var(--text-primary)]">Appreciation SMS Template</h3>
+                        <p class="mt-0.5 text-xs text-[var(--text-secondary)]">Sent once after a verified donation. Leave blank to use the safe system default.</p>
+                    </div>
+
+                    <div class="flex items-center justify-between gap-2 text-[10px] text-[var(--text-tertiary)]">
+                        <span><span x-text="summary('donation').encoding"></span> · <span x-text="summary('donation').length"></span> chars · <span x-text="summary('donation').segments"></span> segment(s) · <span x-text="summary('donation').remaining"></span> left</span>
+                        <span>From: <span x-text="senderId"></span></span>
+                    </div>
+
+                    <div class="flex flex-wrap gap-2" data-sms-chip-group="donation">
+                        @foreach (['event_title', 'donor_name', 'amount', 'currency', 'reference'] as $key)
+                            @php($token = '{' . '{' . $key . '}' . '}')
+                            <button
+                                type="button"
+                                data-sms-token="{{ $token }}"
+                                @click="insert(@js($token), 'donationTemplate')"
+                                class="inline-flex items-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1 font-mono text-[10px] leading-none text-[var(--text-secondary)] shadow-xs hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                            >{{ $token }}</button>
+                        @endforeach
+                    </div>
+
+                    <textarea
+                        x-ref="donationTemplate"
+                        wire:model="donation_sms_template"
+                        @input="sync('donationTemplate')"
+                        rows="4"
+                        data-sms-textarea="donation"
+                        placeholder="{{ \App\Services\Sms\DonationSmsNotifier::DEFAULT_TEMPLATE }}"
+                        class="block w-full min-h-28 resize-y rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-3 text-sm font-mono leading-6 text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] shadow-xs focus:outline-hidden focus:border-[var(--color-primary)]"
+                    ></textarea>
+                    <p class="mt-1 text-[11px] text-[var(--text-tertiary)]">GSM-7: 160 chars/segment. Unicode/emoji: 70 chars/segment.</p>
+                    @error('donation_sms_template') <p class="text-[11px] text-rose-600">{{ $message }}</p> @enderror
+
+                    <div class="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3" data-sms-preview="donation">
+                        <div class="mb-2 flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <p class="text-[11px] font-semibold text-[var(--text-secondary)]">Live SMS Preview</p>
+                                <span x-show="preview('donation').usingDefault" class="inline-flex items-center rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[9px] font-semibold text-amber-700 dark:text-amber-300">Using system default</span>
+                            </div>
+                            <p class="text-[10px] text-[var(--text-tertiary)]">Rendered: <span x-text="preview('donation').sms.encoding"></span> · <span x-text="preview('donation').sms.length"></span> chars · <span x-text="preview('donation').sms.segments"></span> segment(s) · <span x-text="preview('donation').sms.remaining"></span> left</p>
+                        </div>
+                        <div class="mx-auto max-w-sm rounded-[1.25rem] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 shadow-xs">
+                            <p class="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-tertiary)]">From: <span x-text="senderId"></span></p>
+                            <div class="min-h-16 whitespace-pre-wrap break-words rounded-2xl rounded-tl-md bg-[var(--bg-canvas)] px-3 py-2 text-[12px] leading-5 text-[var(--text-primary)]" x-text="preview('donation').text || 'Your SMS preview will appear here.'" data-sms-preview-text="donation"></div>
+                        </div>
+                        <p class="mt-2 text-[10px] text-[var(--text-tertiary)]">Preview sample: {{ $donationSmsPreviewConfig['values']['event_title'] }} · {{ $donationSmsPreviewConfig['values']['donor_name'] }} · {{ $donationSmsPreviewConfig['values']['currency'] }} {{ $donationSmsPreviewConfig['values']['amount'] }} · {{ $donationSmsPreviewConfig['values']['reference'] }}</p>
+                        <template x-if="preview('donation').unknownTokens.length > 0">
+                            <p class="mt-2 rounded-lg border border-rose-500/20 bg-rose-500/10 px-2.5 py-2 text-[10px] leading-4 text-rose-700 dark:text-rose-300" data-sms-warning="donation">
+                                Unknown placeholder<span x-show="preview('donation').unknownTokens.length > 1">s</span>:
+                                <span class="font-mono" x-text="preview('donation').unknownTokens.map(t => '{' + '{' + t + '}' + '}').join(', ')"></span>.
+                                They will be sent unchanged.
+                            </p>
+                        </template>
+                    </div>
+
+                    <div class="flex items-center justify-between gap-3">
+                        <button type="button" @click="reset('donation')" class="text-[10px] font-medium text-[var(--text-tertiary)] hover:text-[var(--text-primary)] underline underline-offset-2 cursor-pointer">Clear to use default</button>
+                        <button
+                            type="submit"
+                            class="px-5 py-2.5 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold hover:opacity-95 transition shadow-xs press-scale cursor-pointer"
+                        >
+                            Save Donations
+                        </button>
+                    </div>
+                </div>
+            </form>
         @endif
 
         <!-- Tab 2: Speakers & Guests -->
