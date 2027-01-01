@@ -2,11 +2,11 @@
 # Session Save: PR #46 merge redeploy, maintenance mode, themed maintenance page
 
 > **Saved At**: 2026-12-31
-> **Active Branch**: `main` (`b35468f`, equal to `origin/main`)
+> **Active Branch**: `main` (`ff54658`, equal to `origin/main`)
 > **Database Engine**: Neon PostgreSQL (production)
 > **Live Production**: `https://cpc.ghamsu.org` (HTTP 200)
-> **Deployed Build**: `ticketlab-itbn3sw1h-jackysmith040s-projects.vercel.app`, aliased to `cpc.ghamsu.org`
-> **Task state**: Clean work tree. Maintenance mode is ON (Neon compute allowance exhausted; resets 2027-01-01 00:00 UTC).
+> **Deployed Build**: `ticketlab-bcddxqe0g-jackysmith040s-projects.vercel.app`, aliased to `cpc.ghamsu.org`
+> **Task state**: Clean work tree. Maintenance mode is OFF (turned off 2027-01-01 after Neon reset). All migrations ran.
 
 ---
 
