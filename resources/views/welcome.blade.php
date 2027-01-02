@@ -2,6 +2,7 @@
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
     <head>
         @include('partials.head')
+        @livewireStyles
     </head>
     <body class="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] antialiased selection:bg-[var(--color-primary)] selection:text-[var(--color-primary-fg)] relative overflow-x-hidden flex flex-col justify-between">
         
@@ -166,7 +167,7 @@
                                     </div>
                                 </div>
 
-                                <div class="flex items-center justify-between pt-1">
+                                <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
                                     <div>
                                         <span class="block text-[10px] uppercase font-bold text-[var(--text-tertiary)]">Admission</span>
                                         <span class="text-sm font-bold text-[var(--text-primary)]">
@@ -180,13 +181,19 @@
                                         </span>
                                     </div>
 
-                                    <a
-                                        href="{{ route('public.event.show', ['org_slug' => $spotlightEvent->organization->slug, 'event_slug' => $spotlightEvent->slug]) }}"
-                                        class="px-4 py-2 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold hover:opacity-95 transition shadow-2xs press-scale inline-flex items-center gap-1.5"
-                                    >
-                                        <span>Get Passes</span>
-                                        <span>→</span>
-                                    </a>
+                                    <div class="flex flex-wrap items-center justify-end gap-2">
+                                        @if ($spotlightEvent->donations_enabled)
+                                            <livewire:public.spotlight-donation :event-id="$spotlightEvent->id" />
+                                        @endif
+
+                                        <a
+                                            href="{{ route('public.event.show', ['org_slug' => $spotlightEvent->organization->slug, 'event_slug' => $spotlightEvent->slug]) }}"
+                                            class="px-4 py-2 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold hover:opacity-95 transition shadow-2xs press-scale inline-flex items-center gap-1.5"
+                                        >
+                                            <span>Get Passes</span>
+                                            <span>→</span>
+                                        </a>
+                                    </div>
                                 </div>
                             </div>
                         </div>

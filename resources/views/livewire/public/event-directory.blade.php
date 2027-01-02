@@ -230,18 +230,26 @@
                             </div>
 
                             <!-- Card Bottom CTA -->
-                            <div class="pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between">
-                                <span class="text-[11px] text-[var(--text-tertiary)]">
-                                    {{ $event->ticketTypes->count() }} {{ \Illuminate\Support\Str::plural('tier', $event->ticketTypes->count()) }}
-                                </span>
+                            <div class="pt-3 border-t border-[var(--border-hairline)] space-y-2.5">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <span class="text-[11px] text-[var(--text-tertiary)]">
+                                        {{ $event->ticketTypes->count() }} {{ \Illuminate\Support\Str::plural('tier', $event->ticketTypes->count()) }}
+                                    </span>
 
-                                <a
-                                    href="{{ route('public.event.show', ['org_slug' => $event->organization->slug, 'event_slug' => $event->slug]) }}"
-                                    class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold shadow-2xs hover:opacity-95 transition press-scale"
-                                >
-                                    <span>Get Tickets</span>
-                                    <span class="text-[10px]">→</span>
-                                </a>
+                                    <a
+                                        href="{{ route('public.event.show', ['org_slug' => $event->organization->slug, 'event_slug' => $event->slug]) }}"
+                                        class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--color-primary)] text-[var(--color-primary-fg)] text-xs font-semibold shadow-2xs hover:opacity-95 transition press-scale"
+                                    >
+                                        <span>Get Tickets</span>
+                                        <span class="text-[10px]">→</span>
+                                    </a>
+                                </div>
+
+                                @if ($event->donations_enabled)
+                                    <div class="flex justify-end">
+                                        <livewire:public.spotlight-donation :event-id="$event->id" :key="'donation-' . $event->id" />
+                                    </div>
+                                @endif
                             </div>
                         </div>
 
