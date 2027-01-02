@@ -31,7 +31,7 @@ test('directory card hides the donate action when donations are disabled', funct
         ->assertSee('Get Tickets')
         ->assertSee('5 tiers')
         ->assertDontSee('data-donate-open', false)
-        ->assertDontSee('Support');
+        ->assertDontSee('Donate');
 });
 
 test('directory card shows the donate action beside Get Tickets when donations are enabled', function (): void {
@@ -39,7 +39,7 @@ test('directory card shows the donate action beside Get Tickets when donations a
         ->assertSee('Get Tickets')
         ->assertSee('5 tiers')
         ->assertSee('data-donate-open', false)
-        ->assertSee('Support')
+        ->assertSee('Donate')
         ->assertSeeHtml('wire:id');
 });
 
