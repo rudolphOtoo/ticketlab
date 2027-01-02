@@ -7,7 +7,7 @@
                 @click="donationOpen = true"
                 class="cursor-pointer px-4 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs font-semibold hover:bg-[var(--bg-subtle)] transition shadow-2xs press-scale inline-flex items-center gap-1.5"
             >
-                Support
+                Donate
             </button>
         </div>
         @include('livewire.public.partials.donation-modal', [

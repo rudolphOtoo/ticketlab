@@ -57,7 +57,7 @@ test('landing spotlight hides the donate action when donations are disabled', fu
         ->assertOk()
         ->assertSee('Get Passes')
         ->assertDontSee('data-donate-open', false)
-        ->assertDontSee('Support');
+        ->assertDontSee('Donate');
 });
 
 test('landing spotlight shows the donate action beside Get Passes when donations are enabled', function (): void {
@@ -66,7 +66,7 @@ test('landing spotlight shows the donate action beside Get Passes when donations
         ->assertOk()
         ->assertSee('Get Passes')
         ->assertSee('data-donate-open', false)
-        ->assertSee('Support');
+        ->assertSee('Donate');
 });
 
 test('landing donation creates a pending neutral-subaccount donation and sends one appreciation SMS on charge success', function (): void {
